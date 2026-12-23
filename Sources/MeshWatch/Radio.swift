@@ -41,7 +41,7 @@ enum Radio {
     static func connected(keys: [String]) -> String? { CWWiFiClient.shared().interface()?.bssid().flatMap { MAC.unit(of: $0, among: keys) } }
 }
 
-/// Asks the router for its layout, over HTTPS only. It signs in, reads one page and signs out; it changes nothing.
+/// Asks the router for its layout, over HTTPS only. It signs in, reads, and signs out; it changes nothing.
 struct RouterReader {
     enum Trouble: LocalizedError {
         case unreachable(String), refused, locked, unreadable
@@ -91,7 +91,7 @@ struct RouterReader {
     func answers() async throws -> Int { try await send("Main_Login.asp", nil).1.statusCode }
 
     /// One try. A wrong password is never sent twice.
-    func links(name: String, password: String, keys: [String]) async throws -> [MeshLink] {
+    func read(name: String, password: String, keys: [String]) async throws -> ([MeshLink], RouterFacts) {
         let login = Data("\(name):\(password)".utf8).base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
         let (answer, reply) = try await send("login.cgi", "login_authorization=\(login)")
         let cookie = reply.value(forHTTPHeaderField: "Set-Cookie") ?? ""
@@ -102,11 +102,20 @@ struct RouterReader {
             let status = (said?["error_status"] as? String) ?? (said?["error_status"] as? NSNumber)?.stringValue
             throw status == "7" || status == "11" ? Trouble.locked : Trouble.refused
         }
+        func ask(_ hook: String) async throws -> Data {
+            try await send("appGet.cgi", "hook=" + hook.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!, token: token).0
+        }
         let layout: Result<Data, Error>
-        do { layout = .success(try await send("appGet.cgi", "hook=get_cfg_clientlist()", token: token).0) } catch { layout = .failure(error) }
+        do { layout = .success(try await ask(RouterFacts.layoutHook)) } catch { layout = .failure(error) }
+        // The rest is worth having but not worth failing for.
+        var settings: Data?, devices: Data?, log: Data?
+        if case .success = layout {
+            settings = try? await ask(RouterFacts.settingsHook); devices = try? await ask(RouterFacts.devicesHook); log = try? await ask(RouterFacts.logHook)
+        }
         _ = try? await send("Logout.asp", nil, token: token)
-        guard let links = RouterMesh.read(try layout.get(), keys: keys) else { throw Trouble.unreadable }
-        return links
+        let found = try layout.get()
+        guard let links = RouterMesh.read(found, keys: keys) else { throw Trouble.unreadable }
+        return (links, RouterFacts(at: Date(), layout: found, settings: settings, devices: devices, log: log, keys: keys))
     }
 }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-12-23)
+
+- The Mesh window now has four pages: Layout, Settings, Devices and Sent Away. One Read Again fills them all.
+- Settings: roaming limit, channels, width, radar channels, Smart Connect and power, each with what it does, and what is worth changing with where to find it on the router's page.
+- Devices: every device on WiFi with its signal, band and unit, weakest first.
+- Sent Away: which devices the router disconnected for a weak signal, how often, and which units had to join the mesh again.
+- MeshWatch still only reads. It changes nothing on the router.
+
 ## 0.3.1 (2026-12-23)
 
 - Draw rooms: thinner boxes with their name inside. Click any box to rename it or switch it between house and room. Map > Turn All Houses Into Rooms changes a whole drawing at once.

@@ -7,9 +7,10 @@ A macOS menu bar app that watches a home WiFi network with an ASUS AiMesh (a mai
 - **Speed test** on request and once a day. It also measures the pings lost while the line is full, which an idle test cannot show.
 - **Signal map**: draw your houses and rooms (or load a floor plan), walk around with the Mac and click where you stand. It shows the signal of your connection or of any one unit.
 - **Mesh layout**: which unit connects through which, with dBm per link, read from an ASUS router after signing in, or estimated from measurements beside each unit.
+- **Router settings, devices and log**: the WiFi settings that decide whether devices stay connected, every device's signal, which devices the router keeps sending away, and what is worth changing. Read when you ask; nothing on the router is changed.
 - **Report** over 24 hours or 7 days, with PDF export.
 
-It needs no router password and changes nothing on the router.
+Watching needs no router password, and the app changes nothing on the router.
 
 ## What it cannot see
 
@@ -32,7 +33,7 @@ scripts/make-app.sh 0.1.0
 
 ## Permissions and sign-in
 
-Location: macOS hides which WiFi unit is which without it. The app never asks for the position itself. Router sign-in: optional; the password goes only to the router's own address, over HTTPS (port 8443), and is kept in the login keychain if you choose. Routers sign their own certificate, so the app cannot prove it is talking to the router beyond its address. It reads the layout, signs out, and changes nothing.
+Location: macOS hides which WiFi unit is which without it. The app never asks for the position itself. Router sign-in: optional; the password goes only to the router's own address, over HTTPS (port 8443), and is kept in the login keychain if you choose. Routers sign their own certificate, so the app cannot prove it is talking to the router beyond its address. It reads the layout, WiFi settings, device list and log, signs out, and changes nothing. What it read stays on the Mac, except the log itself, of which only the counts are kept.
 
 ## Updates
 

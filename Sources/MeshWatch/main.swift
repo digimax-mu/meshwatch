@@ -20,7 +20,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // Made afresh each time, so that the report is always of now.
     func showReport() { show("MeshWatch Report", ReportWindow(monitor: monitor)) }
     func showMap() { show("MeshWatch Signal Map", MapWindow(map: map, monitor: monitor, showLayout: showLayout), wide: 1240, high: 900) }
-    func showLayout() { show("MeshWatch Mesh Layout", LayoutWindow(map: map, monitor: monitor, showMap: showMap)) }
+    func showLayout() { show("MeshWatch Mesh and Router", LayoutWindow(map: map, monitor: monitor, showMap: showMap)) }
 
     private func show(_ title: String, _ view: some View, wide: Double = 860, high: Double = 720) {
         let room = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 800)
@@ -84,11 +84,24 @@ func checkOnce() async {
     map.pretend()
     try png(MapPage(map: map, home: monitor.home!).environment(\.colorScheme, .light).frame(width: 720).background(.white), folder.appendingPathComponent("map.png"))
     try png(LinkTree(home: monitor.home!, links: map.likely(monitor.home!)).environment(\.colorScheme, .light).padding(20).background(.white), folder.appendingPathComponent("tree.png"))
+    var facts = RouterFacts(at: now, layout: Data(), settings: nil, devices: nil, log: nil, keys: [])
+    facts.settings = ["smart_connect_x": "1", "wl0_channel": "0", "wl1_channel": "0", "wl0_bw": "1", "wl1_bw": "1", "wl0_user_rssi": "-70", "wl1_user_rssi": "-70", "wl0_txpower": "100", "wl1_txpower": "100", "acs_dfs": "1"]
+    facts.channelTwo = 5; facts.channelFive = 36
+    facts.nodes = [.init(key: "r", way: nil, two: nil, five: nil, firmware: "1", newer: nil), .init(key: "a", way: "5 GHz", two: -56, five: -83, firmware: "1", newer: nil), .init(key: "b", way: "5 GHz", two: -67, five: -84, firmware: "1", newer: nil)]
+    facts.devices = [.init(name: "Kitchen tablet", unit: "r", band: "5 GHz", signal: -79), .init(name: "Phone", unit: "a", band: "2.4 GHz", signal: -64), .init(name: "Television", unit: "b", band: "5 GHz", signal: -48)]
+    facts.kicked = [.init(name: "Kitchen tablet", times: 79), .init(name: "Phone", times: 23), .init(name: "Watch", times: 4)]
+    facts.rejoined = ["b": 3]; facts.rejoinedAt = ["b": now - 3000]; facts.logFrom = now - 21600; facts.logTo = now
     for scheme in [ColorScheme.light, .dark] {
         let name = scheme == .light ? "light" : "dark"
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let back = scheme == .light ? Color.white : Color(white: 0.1)
         try png(Panel(monitor: monitor, updates: Updates(), showReport: {}, showMap: {}, showLayout: {}).environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("panel-\(name).png"))
+        let pages = HStack(alignment: .top, spacing: 0) {
+            ForEach([LayoutWindow.Tab.settings, .devices, .log], id: \.self) { tab in
+                VStack(alignment: .leading, spacing: 18) { FactsPage(facts: facts, home: monitor.home!, tab: tab) }.fixedSize(horizontal: false, vertical: true).padding(20).frame(width: 680, alignment: .topLeading)
+            }
+        }
+        try png(pages.environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("router-\(name).png"))
         try png(ReportPage(report: Report(entries, from: from, to: now, step: 900), home: monitor.home!).environment(\.colorScheme, scheme).frame(width: 720).background(back), folder.appendingPathComponent("report-\(name).png"))
     }
 }

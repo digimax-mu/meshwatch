@@ -16,6 +16,8 @@ final class MapModel: ObservableObject {
     @Published var showing: String? { didSet { draw() } }
     /// The layout the router last gave.
     @Published private(set) var told: Told?
+    /// Its settings, devices and log from the same reading.
+    @Published private(set) var facts: RouterFacts?
     struct Told: Codable { var at: Date, links: [MeshLink] }
     private var before: [SignalMap] = []
     private let folder: URL
@@ -24,6 +26,7 @@ final class MapModel: ObservableObject {
     init(folder: URL = Monitor.historyFolder.deletingLastPathComponent().appendingPathComponent("map")) {
         self.folder = folder
         told = (try? Data(contentsOf: folder.appendingPathComponent("links.json"))).flatMap { try? JSONDecoder().decode(Told.self, from: $0) }
+        facts = (try? Data(contentsOf: folder.appendingPathComponent("router.json"))).flatMap { try? JSONDecoder().decode(RouterFacts.self, from: $0) }
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("map.json")) else { return }
         do {
             map = try JSONDecoder().decode(SignalMap.self, from: data)
@@ -32,12 +35,14 @@ final class MapModel: ObservableObject {
         } catch { problem = "The saved map could not be read. Starting a new one replaces it." }
     }
 
-    func tell(_ links: [MeshLink]) {
+    func tell(_ links: [MeshLink], _ facts: RouterFacts) {
+        self.facts = facts
         let new = Told(at: Date(), links: links)
         told = new
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try JSONEncoder().encode(new).write(to: folder.appendingPathComponent("links.json"), options: .atomic)
+            try JSONEncoder().encode(facts).write(to: folder.appendingPathComponent("router.json"), options: .atomic)
         } catch { problem = "The layout could not be saved: \(error.localizedDescription)" }
     }
     func likely(_ home: Home) -> [MeshLink] { map?.likelyLinks(router: home.router.key, nodes: home.nodes.map(\.key)) ?? [] }
@@ -362,7 +367,7 @@ struct MapWindow: View {
             }.frame(width: 190)
             Toggle("Links", isOn: $showLinks)
             Spacer()
-            Button("Mesh Layout") { showLayout() }
+            Button("Mesh and Router") { showLayout() }
             Menu("Map") {
                 Button("New Drawing") { startingOver = { map.startBlank() } }
                 Button("New From a Floor Plan…") { startingOver = { map.choosePlan() } }

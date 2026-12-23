@@ -133,6 +133,42 @@ check(RouterMesh.read(told, keys: keys) == [MeshLink(node: keys[1], to: keys[0],
                                             MeshLink(node: "22:33:44:aa:0", to: keys[0], signal: nil, way: "Cable")], "the router's own layout")
 check(RouterMesh.read(Data("<HTML>login".utf8), keys: keys) == nil, "a login page is not a layout")
 
+// The router's settings, devices and log
+let stamps = DateFormatter(); stamps.locale = Locale(identifier: "en_US_POSIX"); stamps.dateFormat = "yyyy MMM d HH:mm:ss"
+let asked = stamps.date(from: "2026 Jan 1 01:00:00")!
+var logText = "{\n\"nvram_dump-syslog.log\":Dec 31 23:00:00 kernel: 7986@C11L1ra0,header_packet_process() 7304: CheckRxError!\n"
+for second in 10..<30 { logText += "Dec 31 23:30:\(second) roamast: [EXAP]Deauth old sta in 1 0: 02:AA:00:00:00:C1\nDec 31 23:30:\(second) roamast: rax0: disconnect weak signal strength station [02:aa:00:00:00:c1]\n" }
+logText += """
+Dec 31 23:40:00 roamast: ra0: disconnect weak signal strength station [02:aa:00:00:00:d2]
+Dec 31 23:50:00 kernel: 7986@C08L3rax0,ap_cmm_peer_assoc_req_action() 1777:  Recv Assoc from STA - 16:22:33:44:77:0a
+Dec 31 23:50:20 kernel: 7986@C08L3rax0,ap_cmm_peer_assoc_req_action() 1777:  Recv Assoc from STA - 16:22:33:44:77:08
+Jan  1 00:30:00 kernel: 7986@C08L3rax0,ap_cmm_peer_assoc_req_action() 1777:  Recv Assoc from STA - 16:22:33:44:77:0a
+Jan  1 00:30:05 HTTPD: [LOGIN][https][Web] successful (10.0.0.9)
+
+}
+"""
+let nodesJSON = #"{"get_cfg_clientlist":[{"mac":"10:22:33:44:55:90","online":"1","re_path":"0","fwver":"1","newfwver":""},{"mac":"10:22:33:44:77:00","online":"1","re_path":"4","rssi5g":"-83","rssi2g":"-56","pap5g":"10:22:33:44:55:94","fwver":"1","newfwver":""}]}"#
+let settingsJSON = #"{"smart_connect_x":"1","wl0_channel":"0","wl1_channel":"0","wl0_user_rssi":"-70","wl1_user_rssi":"-70","wl0_txpower":"100","wl1_txpower":"100","wl1_bw":"1","acs_dfs":"1","webs_state_flag":"0","wl_control_channel":["5", "36"]}"#
+let clientsJSON = #"{"get_clientlist":{"maclist":["x"],"ClientAPILevel":"5","02:AA:00:00:00:C1":{"name":"phone","nickName":"Kitchen phone","isOnline":"1","isWL":"2","rssi":"-75","amesh_papMac":"10:22:33:44:55:94"},"02:AA:00:00:00:E3":{"name":"iPad","isOnline":"1","isWL":"1","rssi":"176","amesh_papMac":"10:22:33:44:77:00"},"02:AA:00:00:00:D2":{"name":"Tablet","nickName":"","isOnline":"0","isWL":"0","rssi":""},"10:22:33:44:77:00":{"name":"node","isOnline":"1","isWL":"1","rssi":"-56","amesh_isRe":"1"}}}"#
+func facts(_ settings: String?, _ log: String?) -> RouterFacts {
+    RouterFacts(at: asked, layout: Data(nodesJSON.utf8), settings: settings.map { Data($0.utf8) }, devices: Data(clientsJSON.utf8), log: log.map { Data($0.utf8) }, keys: keys)
+}
+let read = facts(settingsJSON, logText)
+check(read.kicked == [.init(name: "Kitchen phone", times: 20), .init(name: "Tablet", times: 1)], "who was sent away, each once per time")
+check(read.logFrom == stamps.date(from: "2025 Dec 31 23:00:00") && abs(read.logHours - 1.5) < 0.01, "a log over new year")
+check(read.rejoined == [keys[1]: 2] && read.lastRejoin == stamps.date(from: "2026 Jan 1 00:30:00"), "one return counts once")
+check(read.devices == [.init(name: "iPad", unit: keys[1], band: "2.4 GHz", signal: -80), .init(name: "Kitchen phone", unit: keys[0], band: "5 GHz", signal: -75)], "devices on now, without the nodes")
+check(read.nodes.count == 2 && read.nodes[1].way == "5 GHz" && read.nodes[1].two == -56 && read.nodes[0].way == nil, "units")
+check(read.channelFive == 36 && read.lines.first { $0.name == "5 GHz channel" }?.value == "Automatic, now 36" && read.lines.count == 8, "settings in words")
+check(read.advice.map(\.title) == ["Loosen the roaming limit to -80 dBm on both bands", "Fix the 5 GHz channel at 36", "Let {\(keys[1])} prefer 2.4 GHz for its link"], "advice")
+check(facts(settingsJSON.replacingOccurrences(of: "\"-70\"", with: "\"-80\"").replacingOccurrences(of: "\"wl1_channel\":\"0\"", with: "\"wl1_channel\":\"36\""), nil).advice.isEmpty, "no advice once it is done")
+check(facts(nil, "<HTML>login").lines.isEmpty && facts(nil, nil).kicks == 0 && facts(nil, nil).nodes.count == 2, "missing answers leave gaps, not failures")
+check(try JSONDecoder().decode(RouterFacts.self, from: JSONEncoder().encode(read)) == read, "a reading saves and opens")
+check(![RouterFacts.settingsHook, RouterFacts.logHook, RouterFacts.devicesHook].contains { $0.contains("psk") || $0.contains("passw") || $0.contains("key") }, "never asks for a password")
+
+let later = RouterFacts(at: asked + 7200, layout: Data(nodesJSON.utf8), settings: nil, devices: nil, log: Data(logText.utf8), keys: keys)
+check(later.advice.isEmpty, "a node that has settled is left alone")
+
 // History and report
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("meshcheck-\(UUID().uuidString)")
 let history = try History(folder: folder)
