@@ -1,0 +1,15 @@
+{
+  "originHash" : "9d82cdd5d5c3e58043798a34bac674c3a07af135cb7de3985a2511caa47ae5c8",
+  "pins" : [
+    {
+      "identity" : "update-kit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/UWC-Innovation-Hub/update-kit.git",
+      "state" : {
+        "revision" : "f746066d5c407953b16f77b3194b0b3c84741b0a",
+        "version" : "0.5.0"
+      }
+    }
+  ],
+  "version" : 3
+}
