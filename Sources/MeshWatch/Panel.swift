@@ -20,6 +20,7 @@ struct Panel: View {
     @ObservedObject var monitor: Monitor
     @ObservedObject var updates: Updates
     var showReport: () -> Void
+    var showMap: () -> Void
     @State private var settings = false
 
     var body: some View {
@@ -106,6 +107,7 @@ struct Panel: View {
                 Button(monitor.testing ? "Testing…" : "Test Speed") { Task { await monitor.testSpeed() } }
                     .disabled(monitor.testing || monitor.place != .home)
                 Button("Report") { showReport() }
+                Button("Signal Map") { showMap() }
                 Spacer()
                 Button { settings.toggle() } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
             }

@@ -5,6 +5,7 @@ A macOS menu bar app that watches a home WiFi network with an ASUS AiMesh (a mai
 - **Green, orange or red** in the menu bar; the symbol changes shape as well.
 - **Dropouts** with time, length and likely place: this Mac's WiFi, the router link, the internet line or one node.
 - **Speed test** on request and once a day. It also measures the pings lost while the line is full, which an idle test cannot show.
+- **Signal map**: load a floor plan or draw the walls, walk around with the Mac and click where you stand to colour the plan by signal strength.
 - **Report** over 24 hours or 7 days, with PDF export.
 
 It needs no router password and changes nothing on the router.
@@ -16,7 +17,7 @@ It needs no router password and changes nothing on the router.
 
 ## Privacy
 
-Names, addresses and history stay on the Mac, in its preferences and `~/Library/Application Support/MeshWatch/history` (30 days). It sends pings to `1.1.1.1`, runs macOS's `networkQuality` for the speed test, and asks GitHub once a day for updates. On **Watch This Network** it tries each address on the local network once, and looks again when a node goes missing.
+Names, addresses and history stay on the Mac, in its preferences and `~/Library/Application Support/MeshWatch`: history for 30 days, and the signal map with its floor plan. It sends pings to `1.1.1.1`, runs macOS's `networkQuality` for the speed test, and asks GitHub once a day for updates. On **Watch This Network** it tries each address on the local network once, and looks again when a node goes missing.
 
 ## Build
 
@@ -26,7 +27,7 @@ Needs macOS 14 or later, Apple's Command Line Tools and access to the UpdateKit 
 scripts/make-app.sh 0.1.0
 ```
 
-`swift run meshcheck` runs the checks. `MeshWatch --check` finds and pings the units once in a terminal; `MeshWatch --snapshot <folder>` draws the windows from made-up readings.
+`swift run meshcheck` runs the checks. `MeshWatch --check` finds and pings the units once in a terminal; `MeshWatch --snapshot <folder>` draws the windows from made-up readings; `MeshWatch --measure` takes one signal reading.
 
 ## Updates
 

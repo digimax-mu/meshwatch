@@ -70,6 +70,21 @@ check(tracker.take(nil, at: t0 + 80) == nil, "sleep forgets an open dropout")
 check(Health.judge(open: nil, recent: [ok]) == .good && Health.judge(open: nil, recent: []) == .paused, "health good, paused")
 check(Health.judge(open: nil, recent: [Reading(sent: 100, got: 95, average: 5)]) == .weak, "health weak")
 
+// Signal map
+func measured(_ x: Double, _ y: Double, _ signal: Int) -> MeshCore.Measurement { .init(spot: Spot(x, y), at: t0, signal: signal, noise: -94, channel: 36, router: nil) }
+var map = SignalMap(aspect: 2)
+check(map.signal(at: Spot(0.5, 0.5)) == nil, "an unmeasured map is blank")
+map.measurements = [measured(0.4, 0.5, -40), measured(0.5, 0.5, -80)]
+check(map.signal(at: Spot(0.4, 0.5)) == -40, "a measured spot shows its own value")
+check(abs(map.signal(at: Spot(0.45, 0.5))! + 60) < 0.01, "halfway is halfway")
+check(map.signal(at: Spot(0.9, 0.5)) == nil, "far from any measurement stays blank")
+check(map.signal(at: Spot(0.4, 0.8)) != nil && map.signal(at: Spot(0.4, 0.9)) == nil, "reach is round on a wide plan")
+check([-40, -60, -61, -70, -71, -80, -81].map { Strength($0) } == [.strong, .strong, .fair, .fair, .weak, .weak, .poor], "bands")
+check(SignalMap.straightened(from: Spot(0.1, 0.1), to: Spot(0.8, 0.12), aspect: 1).to == Spot(0.8, 0.1), "a nearly level wall is level")
+check(SignalMap.straightened(from: Spot(0.1, 0.1), to: Spot(0.5, 0.5), aspect: 1).to == Spot(0.5, 0.5), "a slanted wall stays slanted")
+check(Middle.of([-50, -90, -51]) == -51 && Middle.of([]) == nil, "one odd sample does not matter")
+check(try JSONDecoder().decode(SignalMap.self, from: JSONEncoder().encode(map)) == map, "a map saves and opens")
+
 // History and report
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("meshcheck-\(UUID().uuidString)")
 let history = try History(folder: folder)

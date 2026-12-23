@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 (2026-12-23)
+
+- Signal map: load a floor plan or draw the walls, place the router and nodes, then walk around and click where you stand. Each spot takes three seconds and records the signal in dBm and the pings to the router.
+- The map colours the floor from strong to very weak and leaves unmeasured parts blank. Exports to PDF.
+
 ## 0.1.1 (2026-12-23)
 
 - The first version delivered by MeshWatch's own updater. Nothing else has changed.

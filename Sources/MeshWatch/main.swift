@@ -6,36 +6,42 @@ import SwiftUI
 final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let monitor = Monitor()
     let updates = Updates()
-    private var window: NSWindow?
+    lazy var map = MapModel()
+    private var windows: [String: NSWindow] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         monitor.start()
-        updates.mayRestart = { [weak self] in self.map { !$0.monitor.testing && $0.window?.isVisible != true } ?? true }
+        updates.mayRestart = { [weak self] in self.map { me in !me.monitor.testing && !me.windows.values.contains { $0.isVisible } } ?? true }
         updates.start()
+        if CommandLine.arguments.contains("--map") { showMap() }
     }
     func applicationWillTerminate(_ notification: Notification) { monitor.stop() }
 
-    func showReport() {
-        if window == nil {
-            let made = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 720), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            made.title = "MeshWatch Report"
+    // Made afresh each time, so that the report is always of now.
+    func showReport() { show("MeshWatch Report", ReportWindow(monitor: monitor)) }
+    func showMap() { show("MeshWatch Signal Map", MapWindow(map: map, monitor: monitor)) }
+
+    private func show(_ title: String, _ view: some View) {
+        let window = windows[title] ?? {
+            let made = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 720), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            made.title = title
             made.isReleasedWhenClosed = false
             made.delegate = self
             made.center()
-            window = made
-        }
-        // Made afresh each time, so that the report is always of now.
-        window!.contentView = NSHostingView(rootView: ReportWindow(monitor: monitor))
+            windows[title] = made
+            return made
+        }()
+        window.contentView = NSHostingView(rootView: view)
         NSApp.activate(ignoringOtherApps: true)
-        window!.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
     }
-    func windowWillClose(_ notification: Notification) { window?.contentView = nil }
+    func windowWillClose(_ notification: Notification) { (notification.object as? NSWindow)?.contentView = nil }
 }
 
 struct MeshWatchApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     var body: some Scene {
-        MenuBarExtra { Panel(monitor: delegate.monitor, updates: delegate.updates, showReport: delegate.showReport) } label: { MenuIcon(monitor: delegate.monitor) }
+        MenuBarExtra { Panel(monitor: delegate.monitor, updates: delegate.updates, showReport: delegate.showReport, showMap: delegate.showMap) } label: { MenuIcon(monitor: delegate.monitor) }
             .menuBarExtraStyle(.window)
     }
 }
@@ -72,11 +78,14 @@ func checkOnce() async {
     entries.append(Entry(at: now - 25000, dropout: Dropout(start: now - 25020, end: now - 25000, fault: Fault(.router))))
     entries.append(Entry(at: now - 7200, speed: SpeedTest(down: 86, up: 111, busy: ["r": Reading(sent: 50, got: 39)])))
     entries.append(Entry(at: now - 600, apps: ["Safari": Bytes(into: 812_000_000, out: 22_000_000), "Dropbox": Bytes(into: 9_000_000, out: 300_000_000)]))
+    let map = MapModel(folder: folder.appendingPathComponent("pretend-map"))
+    map.pretend()
+    try png(MapPage(map: map, home: monitor.home!).environment(\.colorScheme, .light).frame(width: 720).background(.white), folder.appendingPathComponent("map.png"))
     for scheme in [ColorScheme.light, .dark] {
         let name = scheme == .light ? "light" : "dark"
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let back = scheme == .light ? Color.white : Color(white: 0.1)
-        try png(Panel(monitor: monitor, updates: Updates(), showReport: {}).environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("panel-\(name).png"))
+        try png(Panel(monitor: monitor, updates: Updates(), showReport: {}, showMap: {}).environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("panel-\(name).png"))
         try png(ReportPage(report: Report(entries, from: from, to: now, step: 900), home: monitor.home!).environment(\.colorScheme, scheme).frame(width: 720).background(back), folder.appendingPathComponent("report-\(name).png"))
     }
 }
@@ -90,6 +99,9 @@ func checkOnce() async {
 let arguments = CommandLine.arguments
 if arguments.contains("--check") {
     await checkOnce()
+} else if arguments.contains("--measure") {
+    let route = await Tool.route(fallback: nil)
+    print(await MapModel.measure(at: Spot(0, 0), router: route?.gateway).map { "\($0.signal) dBm, noise \($0.noise), channel \($0.channel), router \($0.router.map { "\($0.got)/\($0.sent) \(Words.ms($0.average))" } ?? "not asked")" } ?? "This Mac is not on WiFi.")
 } else if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
     try snapshot(URL(fileURLWithPath: arguments[index + 1]))
 } else {
