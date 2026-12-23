@@ -16,7 +16,7 @@ It needs no router password and changes nothing on the router.
 
 ## Privacy
 
-Names, addresses and history stay on the Mac, in its preferences and `~/Library/Application Support/MeshWatch/history` (30 days). It sends pings to `1.1.1.1`, runs macOS's `networkQuality` for the speed test, and will ask GitHub for updates once those are switched on. On **Watch This Network** it tries each address on the local network once, and looks again when a node goes missing.
+Names, addresses and history stay on the Mac, in its preferences and `~/Library/Application Support/MeshWatch/history` (30 days). It sends pings to `1.1.1.1`, runs macOS's `networkQuality` for the speed test, and asks GitHub once a day for updates. On **Watch This Network** it tries each address on the local network once, and looks again when a node goes missing.
 
 ## Build
 
@@ -30,12 +30,9 @@ scripts/make-app.sh 0.1.0
 
 ## Updates
 
-Updates use UpdateKit: the app reads a small feed file from this repository's newest release and installs a version only if the zip carries a valid signature from the release key. Two things switch them on:
+Once a day the app reads a small feed file from this repository's newest release. It installs a newer version only if the zip carries a valid signature from the release key, whose public half is `Updates.releaseKey`; the private half is in the release Mac's keychain. The version before is kept beside the app as `MeshWatch (previous).app`. **Install updates by itself** in the settings turns this off.
 
-1. Run UpdateKit's `update-keygen` once on the Mac that makes releases, and put the **public** key it prints in `Updates.releaseKey`.
-2. Make this repository public, since installed copies download without an account.
-
-Then `scripts/release.sh <version>` checks, builds, signs and publishes.
+`scripts/release.sh <version>` checks, builds, signs and publishes. `scripts/set-release-key.sh` puts a new public key into the app.
 
 ## Licence
 

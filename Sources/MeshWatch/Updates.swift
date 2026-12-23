@@ -5,7 +5,7 @@ import UpdateKit
 @MainActor
 final class Updates: ObservableObject {
     /// The public half of the release key, as `update-keygen` prints it. Empty means updates are off in this build.
-    static let releaseKey = ""
+    static let releaseKey = "E9xbJqHHXbzdZU8ibyx44Bfa5mZCL1lAupfQRcnvJxY="
     static let feed = URL(string: "https://github.com/digimax-mu/meshwatch/releases/latest/download/meshwatch.json")!
 
     @Published private(set) var words = "Updates are not switched on yet"

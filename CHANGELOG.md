@@ -6,4 +6,4 @@
 - Records dropouts with their length and likely place.
 - Speed test on request and once a day, with the packets lost while the line is busy.
 - Report over 24 hours or 7 days: loss, dropouts, speed, this Mac's traffic and the apps behind it. Exports to PDF.
-- Signed self-update, built in but not switched on yet.
+- Updates itself from this repository's releases; only versions signed with the release key are installed.
