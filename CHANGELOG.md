@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+- Mesh layout: which unit connects through which, with dBm for each link. Read from the router after signing in once (over HTTPS, kept in the keychain), or estimated from measurements taken right beside each unit.
+- The signal map hears every unit at each spot, not only the one the Mac is using, and can show one unit at a time. macOS asks for Location for this; MeshWatch uses it only to tell units apart.
+- A much larger map: up to 200 m wide, with zoom. Drag out whole houses and name them; corners land on half metres and lengths show while drawing. Erase single walls or houses.
+- Links between units are drawn on the map.
+
 ## 0.2.0 (2026-12-23)
 
 - Signal map: load a floor plan or draw the walls, place the router and nodes, then walk around and click where you stand. Each spot takes three seconds and records the signal in dBm and the pings to the router.

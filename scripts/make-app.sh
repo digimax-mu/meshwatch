@@ -35,6 +35,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSLocalNetworkUsageDescription</key><string>MeshWatch pings your router and mesh nodes to see whether the connection is steady.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>macOS hides which WiFi unit is which without this. MeshWatch uses it to tell your router and nodes apart, never to find where you are.</string>
+    <key>NSLocationUsageDescription</key><string>macOS hides which WiFi unit is which without this. MeshWatch uses it to tell your router and nodes apart, never to find where you are.</string>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSHumanReadableCopyright</key><string>Copyright 2026 Digimax Ltd</string>
 </dict>
 </plist>

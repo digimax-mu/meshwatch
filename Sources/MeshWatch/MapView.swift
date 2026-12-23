@@ -12,12 +12,18 @@ final class MapModel: ObservableObject {
     @Published private(set) var heat: CGImage?
     @Published private(set) var measuring: Spot?
     @Published private(set) var problem: String?
+    /// The unit whose signal is coloured; nil for the connection this Mac had.
+    @Published var showing: String? { didSet { draw() } }
+    /// The layout the router last gave.
+    @Published private(set) var told: Told?
+    struct Told: Codable { var at: Date, links: [MeshLink] }
     private var before: [SignalMap] = []
     private let folder: URL
     var canUndo: Bool { !before.isEmpty && measuring == nil }
 
     init(folder: URL = Monitor.historyFolder.deletingLastPathComponent().appendingPathComponent("map")) {
         self.folder = folder
+        told = (try? Data(contentsOf: folder.appendingPathComponent("links.json"))).flatMap { try? JSONDecoder().decode(Told.self, from: $0) }
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("map.json")) else { return }
         do {
             map = try JSONDecoder().decode(SignalMap.self, from: data)
@@ -25,6 +31,16 @@ final class MapModel: ObservableObject {
             draw()
         } catch { problem = "The saved map could not be read. Starting a new one replaces it." }
     }
+
+    func tell(_ links: [MeshLink]) {
+        let new = Told(at: Date(), links: links)
+        told = new
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(new).write(to: folder.appendingPathComponent("links.json"), options: .atomic)
+        } catch { problem = "The layout could not be saved: \(error.localizedDescription)" }
+    }
+    func likely(_ home: Home) -> [MeshLink] { map?.likelyLinks(router: home.router.key, nodes: home.nodes.map(\.key)) ?? [] }
 
     // MARK: The plan
 
@@ -72,6 +88,15 @@ final class MapModel: ObservableObject {
         changed()
     }
     func add(_ wall: SignalMap.Wall) { change { $0.walls.append(wall) } }
+    func add(_ house: SignalMap.House) { change { $0.houses.append(house) } }
+    func name(_ house: Int, _ name: String) { if map?.houses.indices.contains(house) == true, map?.houses[house].name != name { change { $0.houses[house].name = name } } }
+    func erase(at spot: Spot, within far: Double) { if var next = map, next.erase(at: spot, within: far) { change { $0 = next } } }
+    /// A drawing gets a larger or smaller sheet; a picture is only told how wide it really is.
+    func resize(to metres: Double) {
+        guard let map else { return }
+        if plan != nil { change { $0.metres = metres } } else if let next = map.resized(to: metres) { change { $0 = next } }
+    }
+    func fits(_ metres: Double) -> Bool { plan != nil || map?.resized(to: metres) != nil }
     func place(_ unit: String, at spot: Spot) { change { $0.units[unit] = spot } }
     func remove(_ one: MeshCore.Measurement) { change { $0.measurements.removeAll { $0 == one } } }
     func clearMeasurements() { change { $0.measurements = [] } }
@@ -88,10 +113,15 @@ final class MapModel: ObservableObject {
 
     // MARK: Measuring
 
-    func measure(at spot: Spot, router: String?) async {
+    func measure(at spot: Spot, router: String?, keys: [String], listening: () -> Void) async {
         guard measuring == nil, map != nil else { return }
         measuring = spot; problem = nil
-        let one = await MapModel.measure(at: spot, router: router)
+        var one = await MapModel.measure(at: spot, router: router)
+        if one != nil {
+            one!.on = Radio.connected(keys: keys)
+            listening()
+            one!.units = await Radio.listen(keys: keys)
+        }
         measuring = nil
         if let one { change { $0.measurements.append(one) } } else { problem = "This Mac is not on WiFi, so there was no signal to measure." }
     }
@@ -120,7 +150,7 @@ final class MapModel: ObservableObject {
         var pixels = [UInt8](repeating: 0, count: wide * high * 4)
         for row in 0..<high {
             for column in 0..<wide {
-                guard let signal = map.signal(at: Spot((Double(column) + 0.5) / Double(wide), (Double(row) + 0.5) / Double(high))) else { continue }
+                guard let signal = map.signal(at: Spot((Double(column) + 0.5) / Double(wide), (Double(row) + 0.5) / Double(high)), of: showing) else { continue }
                 let colour = Strength(signal).hex, alpha = 0.5, at = (row * wide + column) * 4
                 for part in 0..<3 { pixels[at + part] = UInt8(Double(colour >> (16 - 8 * part) & 255) * alpha) }
                 pixels[at + 3] = UInt8(255 * alpha)
@@ -134,11 +164,15 @@ final class MapModel: ObservableObject {
     /// Made-up readings for pictures of the window (`--snapshot`).
     func pretend() {
         startBlank()
-        func wall(_ a: Double, _ b: Double, _ c: Double, _ d: Double) { add(.init(from: Spot(a, b), to: Spot(c, d))) }
-        wall(0.08, 0.1, 0.92, 0.1); wall(0.92, 0.1, 0.92, 0.9); wall(0.92, 0.9, 0.08, 0.9); wall(0.08, 0.9, 0.08, 0.1); wall(0.5, 0.1, 0.5, 0.6); wall(0.5, 0.75, 0.92, 0.75)
-        place("r", at: Spot(0.18, 0.2)); place("a", at: Spot(0.84, 0.82))
-        for (x, y, signal) in [(0.2, 0.32, -42), (0.4, 0.3, -55), (0.25, 0.65, -58), (0.45, 0.8, -66), (0.62, 0.3, -72), (0.82, 0.25, -83), (0.7, 0.6, -76), (0.75, 0.83, -52)] {
-            change { $0.measurements.append(.init(spot: Spot(x, y), at: Date(), signal: signal, noise: -94, channel: 36, router: Reading(sent: 12, got: 12, average: 8))) }
+        add(SignalMap.House(from: Spot(0.06, 0.1), to: Spot(0.36, 0.5), name: "Main house"))
+        add(SignalMap.House(from: Spot(0.48, 0.12), to: Spot(0.68, 0.4), name: "Cottage"))
+        add(SignalMap.House(from: Spot(0.6, 0.62), to: Spot(0.9, 0.9), name: "Pool house"))
+        add(SignalMap.Wall(from: Spot(0.2, 0.1), to: Spot(0.2, 0.35)))
+        place("r", at: Spot(0.12, 0.2)); place("a", at: Spot(0.55, 0.22)); place("b", at: Spot(0.72, 0.74))
+        for (x, y, signal, r, a, b) in [(0.13, 0.26, -42, -41, -76, -91), (0.28, 0.2, -55, -55, -70, -90), (0.25, 0.43, -58, -58, -74, -88), (0.42, 0.3, -66, -69, -66, -84),
+                                        (0.57, 0.27, -45, -76, -45, -80), (0.62, 0.5, -72, -84, -72, -73), (0.76, 0.76, -48, -90, -81, -48)] {
+            change { $0.measurements.append(.init(spot: Spot(x, y), at: Date(), signal: signal, noise: -94, channel: 36, router: Reading(sent: 12, got: 12, average: 8),
+                                                  units: ["r": Heard(five: r), "a": Heard(five: a), "b": Heard(five: b)], on: signal == r ? "r" : signal == a ? "a" : "b")) }
         }
     }
 }
@@ -152,7 +186,8 @@ extension Strength {
 struct MapDrawing: View {
     @ObservedObject var map: MapModel
     let home: Home?
-    var draft: SignalMap.Wall?
+    var draft: [SignalMap.Wall] = []
+    var links: [MeshLink] = []
     private let ink = Color(white: 0.1)
 
     var body: some View {
@@ -163,16 +198,22 @@ struct MapDrawing: View {
                 if let plan = map.plan { Image(nsImage: plan).resizable() } else { grid(size) }
                 if let heat = map.heat { Image(decorative: heat, scale: 1).resizable().interpolation(.none) }
                 Path { path in
-                    for wall in (map.map?.walls ?? []) + [draft].compactMap({ $0 }) { path.move(to: point(wall.from, size)); path.addLine(to: point(wall.to, size)) }
-                }.stroke(ink, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    for wall in (map.map?.walls ?? []) + (map.map?.houses.flatMap(\.sides) ?? []) + draft { path.move(to: point(wall.from, size)); path.addLine(to: point(wall.to, size)) }
+                }.stroke(ink, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                ForEach(Array((map.map?.houses ?? []).enumerated()), id: \.offset) { _, house in
+                    Text(house.name).font(.callout.weight(.semibold)).foregroundStyle(ink).fixedSize().position(x: (house.from.x + house.to.x) / 2 * size.width, y: max(10, house.from.y * size.height - 13))
+                }
+                ForEach(Array(links.enumerated()), id: \.offset) { _, link in linkLine(link, size) }
                 ForEach(Array((map.map?.measurements ?? []).enumerated()), id: \.offset) { _, one in
-                    label("\(one.signal)", Strength(Double(one.signal)).colour).position(point(one.spot, size))
+                    let signal = one.signal(of: map.showing)
+                    label(signal.map { "\($0)" } ?? "–", signal.map { Strength(Double($0)).colour } ?? .gray).position(point(one.spot, size))
                 }
                 ForEach((map.map?.units ?? [:]).sorted { $0.key < $1.key }, id: \.key) { key, spot in
                     HStack(spacing: 4) { Image(systemName: "wifi.router.fill"); Text(home?.name(key) ?? "Unit") }
                         .font(.caption.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 4)
                         .background(ink, in: Capsule()).fixedSize().position(point(spot, size))
                 }
+                ForEach(Array(links.enumerated()), id: \.offset) { _, link in linkLabel(link, size) }
                 if let spot = map.measuring { ProgressView().controlSize(.small).padding(6).background(.white, in: Circle()).shadow(radius: 2).position(point(spot, size)).environment(\.colorScheme, .light) }
             }
         }
@@ -180,15 +221,34 @@ struct MapDrawing: View {
         .clipped().border(Color.gray.opacity(0.4))
     }
 
+    @ViewBuilder private func linkLine(_ link: MeshLink, _ size: CGSize) -> some View {
+        if let a = map.map?.units[link.node], let b = map.map?.units[link.to] {
+            let from = point(a, size), to = point(b, size), colour = link.signal.map { Strength(Double($0)).colour } ?? .gray
+            Path { $0.move(to: from); $0.addLine(to: to) }.stroke(ink, lineWidth: 5)
+            Path { $0.move(to: from); $0.addLine(to: to) }.stroke(colour, lineWidth: 3)
+        }
+    }
+    /// On top of everything and dark, so that a link is not taken for a reading.
+    @ViewBuilder private func linkLabel(_ link: MeshLink, _ size: CGSize) -> some View {
+        if let a = map.map?.units[link.node], let b = map.map?.units[link.to] {
+            HStack(spacing: 4) {
+                Circle().fill(link.signal.map { Strength(Double($0)).colour } ?? .gray).frame(width: 9, height: 9)
+                Text(link.signal.map { "\($0) dBm" } ?? link.way).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+            }.padding(.horizontal, 6).padding(.vertical, 3).background(ink, in: RoundedRectangle(cornerRadius: 5)).fixedSize()
+                .position(x: (a.x + b.x) / 2 * size.width, y: (a.y + b.y) / 2 * size.height)
+        }
+    }
     private func point(_ spot: Spot, _ size: CGSize) -> CGPoint { CGPoint(x: spot.x * size.width, y: spot.y * size.height) }
     private func label(_ text: String, _ colour: Color) -> some View {
         HStack(spacing: 4) { Circle().fill(colour).frame(width: 9, height: 9); Text(text).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(ink) }
             .padding(.horizontal, 6).padding(.vertical, 3).background(.white, in: Capsule()).overlay(Capsule().stroke(ink.opacity(0.35))).fixedSize()
     }
+    /// How many metres one square of the paper is.
+    static func square(_ metres: Double) -> Double { metres <= 24 ? 1 : metres <= 48 ? 2 : metres <= 120 ? 5 : 10 }
     private func grid(_ size: CGSize) -> some View {
         Path { path in
             guard size.width > 0 else { return }
-            let step = size.width / 24
+            let step = size.width / (map.map?.metres ?? 60) * MapDrawing.square(map.map?.metres ?? 60)
             for x in stride(from: step, to: size.width, by: step) { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height)) }
             for y in stride(from: step, to: size.height, by: step) { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: size.width, y: y)) }
         }.stroke(Color(white: 0.9), lineWidth: 1)
@@ -212,114 +272,206 @@ struct MapPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("WiFi signal map").font(.title2.bold())
-            Text("Signal in dBm as this Mac received it, \(Date().formatted(date: .abbreviated, time: .omitted)). Colour between the measured spots is an estimate.").font(.callout).foregroundStyle(.secondary)
-            MapDrawing(map: map, home: home)
+            Text("Signal in dBm from \(map.showing.map { home?.name($0) ?? "one unit" } ?? "the unit this Mac was using"), \(Date().formatted(date: .abbreviated, time: .omitted)). Colour between the measured spots is an estimate.").font(.callout).foregroundStyle(.secondary)
+            MapDrawing(map: map, home: home, links: home.map { map.told?.links ?? map.likely($0) } ?? [])
             MapLegend()
         }.padding(24)
     }
 }
 
 struct MapWindow: View {
-    private enum Mode: Hashable { case walls, unit(String), measure }
+    private enum Mode: Hashable { case houses, walls, erase, unit(String), measure }
     @ObservedObject var map: MapModel
     @ObservedObject var monitor: Monitor
+    var showLayout: () -> Void
+    @StateObject private var permission = Permission()
     @State private var mode = Mode.measure
-    @State private var draft: SignalMap.Wall?
+    @State private var draft: [SignalMap.Wall] = []
     @State private var chosen: MeshCore.Measurement?
+    @State private var house: Int?
+    @State private var houseName = ""
+    @State private var showLinks = true
+    @State private var zoom = 1.0
+    @State private var pinchedFrom: Double?
     @State private var startingOver: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if map.map == nil { welcome } else { bar; Text(hint).font(.callout).foregroundStyle(.secondary); canvas; detail; MapLegend() }
+        VStack(alignment: .leading, spacing: 10) {
+            if map.map == nil { welcome } else {
+                bar
+                HStack { Text(hint).font(.callout).foregroundStyle(.secondary); Spacer(); size }
+                if !permission.given { asking }
+                canvas; detail; MapLegend()
+            }
             if let problem = map.problem { Text(problem).font(.callout).foregroundStyle(.red) }
         }
         .padding(16)
-        .frame(minWidth: 780, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity, alignment: .top)
+        .frame(minWidth: 900, maxWidth: .infinity, minHeight: 600, maxHeight: .infinity, alignment: .top)
         .confirmationDialog("Start a new map? This one will be deleted.", isPresented: Binding(get: { startingOver != nil }, set: { if !$0 { startingOver = nil } })) {
-            Button("Delete and Start Again", role: .destructive) { let start = startingOver; startingOver = nil; DispatchQueue.main.async { start?(); mode = map.plan == nil ? .walls : .measure } }
+            Button("Delete and Start Again", role: .destructive) { let start = startingOver; startingOver = nil; DispatchQueue.main.async { start?(); chosen = nil; house = nil; mode = map.plan == nil ? .houses : .measure } }
         }
     }
 
     private var welcome: some View {
         VStack(spacing: 12) {
             Text("Map the WiFi signal around your home").font(.title3.bold())
-            Text("Start with a floor plan. Then walk around with this Mac and click where you are standing.").foregroundStyle(.secondary)
+            Text("Draw your houses from memory, or start with a floor plan. Then walk around with this Mac and click where you are standing.").foregroundStyle(.secondary)
             HStack {
-                Button("Choose a Floor Plan…") { map.choosePlan() }.buttonStyle(.borderedProminent)
-                Button("Draw My Own") { map.startBlank(); mode = .walls }
+                Button("Draw My Own") { map.startBlank(); mode = .houses }.buttonStyle(.borderedProminent)
+                Button("Choose a Floor Plan…") { map.choosePlan() }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var asking: some View {
+        HStack {
+            Image(systemName: "info.circle")
+            Text("To hear each unit separately, macOS needs you to allow Location for MeshWatch. It uses this only to tell your units apart.").fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(permission.status == .notDetermined ? "Allow…" : "Open Settings") { permission.ask() }
+        }.font(.callout).padding(10).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var bar: some View {
         HStack {
             Picker("Click to", selection: $mode) {
                 Text("Measure here").tag(Mode.measure)
+                Divider()
+                Text("Draw houses").tag(Mode.houses)
                 Text("Draw walls").tag(Mode.walls)
+                Text("Erase").tag(Mode.erase)
+                Divider()
                 ForEach(monitor.home?.units ?? []) { Text("Place \($0.name)").tag(Mode.unit($0.key)) }
-            }.frame(width: 260)
-            Button("Undo") { map.undo(); chosen = nil }.disabled(!map.canUndo)
+            }.frame(width: 210)
+            Button("Undo") { map.undo(); chosen = nil; house = nil }.disabled(!map.canUndo)
+            Picker("Show", selection: $map.showing) {
+                Text("My connection").tag(String?.none)
+                ForEach(monitor.home?.units ?? []) { Text($0.name).tag(Optional($0.key)) }
+            }.frame(width: 190)
+            Toggle("Links", isOn: $showLinks)
             Spacer()
+            Button("Mesh Layout") { showLayout() }
             Menu("Map") {
-                Button("New From a Floor Plan…") { startingOver = { map.choosePlan() } }
                 Button("New Drawing") { startingOver = { map.startBlank() } }
+                Button("New From a Floor Plan…") { startingOver = { map.choosePlan() } }
                 Button("Remove All Measurements") { map.clearMeasurements(); chosen = nil }.disabled(map.map?.measurements.isEmpty ?? true)
-            }.frame(width: 80)
-            Button("Export PDF…") { export() }.disabled(map.map?.measurements.isEmpty ?? true)
+                Divider()
+                Button("Export PDF…") { export() }
+            }.frame(width: 75)
         }.disabled(map.measuring != nil)
     }
 
+    private var size: some View {
+        HStack(spacing: 6) {
+            Menu("\(Int(map.map?.metres ?? 0)) m wide") {
+                ForEach([15, 20, 30, 40, 60, 80, 100, 150, 200], id: \.self) { metres in
+                    Button("\(metres) m wide") { map.resize(to: Double(metres)); chosen = nil }.disabled(!map.fits(Double(metres)))
+                }
+            }.fixedSize().disabled(map.measuring != nil)
+            Button { zoom = max(1, zoom / 1.5) } label: { Image(systemName: "minus.magnifyingglass") }.disabled(zoom <= 1).accessibilityLabel("Zoom out")
+            Text("\(Int((zoom * 100).rounded()))%").monospacedDigit().frame(width: 42)
+            Button { zoom = min(8, zoom * 1.5) } label: { Image(systemName: "plus.magnifyingglass") }.disabled(zoom >= 8).accessibilityLabel("Zoom in")
+        }.controlSize(.small)
+    }
+
     private var hint: String {
-        if map.measuring != nil { return "Measuring for three seconds. Stand still…" }
+        if map.measuring != nil { return permission.given ? "Measuring. Stand still for about ten seconds…" : "Measuring. Stand still for a few seconds…" }
+        let paper = map.plan == nil ? " Squares are \(Int(MapDrawing.square(map.map?.metres ?? 60))) m." : ""
         switch mode {
-        case .walls: return "Drag to draw each wall."
+        case .houses: return "Drag from corner to corner of each house, then type its name." + paper
+        case .walls: return "Drag to draw each wall." + paper
+        case .erase: return "Click a wall or the edge of a house to remove it."
         case .unit(let key): return "Click where \(monitor.home?.name(key) ?? "the unit") stands."
-        case .measure: return "Stand somewhere, wait a few seconds for WiFi to settle, then click that place on the plan. Click a reading to see more."
+        case .measure: return "Stand somewhere, then click that place. Also measure right beside each unit."
         }
     }
 
     private var canvas: some View {
-        MapDrawing(map: map, home: monitor.home, draft: draft)
-            .overlay(GeometryReader { space in
-                Color.clear.contentShape(Rectangle()).gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in if mode == .walls { draft = wall(drag, space.size) } }
-                        .onEnded { drag in finish(drag, space.size) })
-            })
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { space in
+            let aspect = map.map?.aspect ?? 4.0 / 3
+            let wide = min(space.size.width, space.size.height * aspect) * zoom
+            ScrollView([.horizontal, .vertical]) {
+                MapDrawing(map: map, home: monitor.home, draft: draft, links: showLinks ? links : [])
+                    .overlay(GeometryReader { space in
+                        Color.clear.contentShape(Rectangle()).gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { drag in draft = drawing(drag, space.size) }
+                                .onEnded { drag in finish(drag, space.size) })
+                    })
+                    .frame(width: wide, height: wide / aspect)
+                    .frame(minWidth: space.size.width, minHeight: space.size.height)
+            }
+            .simultaneousGesture(MagnifyGesture()
+                .onChanged { pinch in pinchedFrom = pinchedFrom ?? zoom; zoom = min(8, max(1, pinchedFrom! * pinch.magnification)) }
+                .onEnded { _ in pinchedFrom = nil })
+        }
     }
+    private var links: [MeshLink] { map.told?.links ?? monitor.home.map { map.likely($0) } ?? [] }
 
     private func spot(_ point: CGPoint, _ size: CGSize) -> Spot { Spot(point.x / size.width, point.y / size.height) }
-    private func wall(_ drag: DragGesture.Value, _ size: CGSize) -> SignalMap.Wall {
-        SignalMap.straightened(from: spot(drag.startLocation, size), to: spot(drag.location, size), aspect: map.map?.aspect ?? 1)
+    private func corner(_ point: CGPoint, _ size: CGSize) -> Spot {
+        let spot = spot(point, size)
+        return map.plan == nil ? map.map?.snapped(spot) ?? spot : spot
+    }
+    private func drawing(_ drag: DragGesture.Value, _ size: CGSize) -> [SignalMap.Wall] {
+        let from = corner(drag.startLocation, size), to = corner(drag.location, size)
+        switch mode {
+        case .houses: return SignalMap.House(from: from, to: to, name: "").sides
+        case .walls: return [SignalMap.straightened(from: from, to: to, aspect: map.map?.aspect ?? 1)]
+        default: return []
+        }
     }
 
     private func finish(_ drag: DragGesture.Value, _ size: CGSize) {
-        defer { draft = nil }
-        guard map.measuring == nil else { return }
+        let drawn = drawing(drag, size)
+        draft = []
+        guard map.measuring == nil, let plan = map.map else { return }
+        let here = spot(drag.location, size), metre = size.width / plan.metres
+        let far = hypot(drag.translation.width, drag.translation.height) > 8
+        house = nil
         switch mode {
-        case .walls: if hypot(drag.translation.width, drag.translation.height) > 8 { map.add(wall(drag, size)) }
-        case .unit(let key): map.place(key, at: spot(drag.location, size))
+        case .houses:
+            let new = SignalMap.House(from: corner(drag.startLocation, size), to: corner(drag.location, size), name: "House \(plan.houses.count + 1)")
+            if far, new.to.x > new.from.x, new.to.y > new.from.y { map.add(new); pick(plan.houses.count) }
+            else if let index = plan.houses.lastIndex(where: { $0.holds(here) }) { pick(index) }
+        case .walls: if far, let wall = drawn.first, wall.from != wall.to { map.add(wall) }
+        case .erase: map.erase(at: here, within: 10 / metre)
+        case .unit(let key): map.place(key, at: here)
         case .measure:
-            let near = map.map?.measurements.first { abs($0.spot.x * size.width - drag.location.x) < 24 && abs($0.spot.y * size.height - drag.location.y) < 13 }
+            let near = plan.measurements.first { abs($0.spot.x * size.width - drag.location.x) < 24 && abs($0.spot.y * size.height - drag.location.y) < 13 }
             if let near { chosen = near; return }
             chosen = nil
-            let already = map.map?.measurements.count ?? 0
+            let already = plan.measurements.count
             Task {
-                await map.measure(at: spot(drag.location, size), router: monitor.place == .home ? monitor.home?.router.address : nil)
+                await map.measure(at: here, router: monitor.place == .home ? monitor.home?.router.address : nil, keys: monitor.home?.units.map(\.key) ?? []) { monitor.hold(for: 12) }
                 if let all = map.map?.measurements, all.count > already { chosen = all.last }
             }
         }
     }
+    private func pick(_ index: Int) { house = index; houseName = map.map?.houses[index].name ?? "" }
 
     @ViewBuilder private var detail: some View {
         HStack {
-            if let chosen {
-                Text("\(chosen.signal) dBm, \(Strength(Double(chosen.signal)).words.lowercased()). \(chosen.signal - chosen.noise) dB above the noise, channel \(chosen.channel)."
-                    + (chosen.router.map { " Router: \(Words.percent($0.loss)) lost, \(Words.ms($0.average))." } ?? "") + " \(chosen.at.formatted(date: .abbreviated, time: .shortened))").monospacedDigit()
+            if let wall = draft.first, let plan = map.map {
+                let lengths = draft.prefix(2).map { String(format: "%.1f m", plan.metres($0.from, $0.to)) }
+                Text(draft.count == 1 ? plan.metres(wall.from, wall.to).formatted(.number.precision(.fractionLength(1))) + " m" : lengths.joined(separator: " by ")).monospacedDigit()
+            } else if let house {
+                TextField("House name", text: $houseName).frame(width: 200).onSubmit { map.name(house, houseName); self.house = nil }
+                Button("Done") { map.name(house, houseName); self.house = nil }.controlSize(.small)
+            } else if let chosen {
+                Text(words(chosen)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 Button("Remove") { map.remove(chosen); self.chosen = nil }.controlSize(.small)
             } else { Text("Places measured: \(map.map?.measurements.count ?? 0). Colour between them is an estimate.") }
-        }.font(.callout).frame(minHeight: 22)
+        }.font(.callout).frame(minHeight: 24)
+    }
+
+    private func words(_ one: MeshCore.Measurement) -> String {
+        var parts = ["\(one.signal) dBm\(one.on.map { " from \(monitor.home?.name($0) ?? "a unit")" } ?? ""), \(Strength(Double(one.signal)).words.lowercased())"]
+        if let router = one.router { parts.append("router \(Words.percent(router.loss)) lost, \(Words.ms(router.average))") }
+        if let units = one.units {
+            parts.append("Heard: " + (monitor.home?.units ?? []).map { unit in "\(unit.name) \(units[unit.key]?.best.map { "\($0)" } ?? "not heard")" }.joined(separator: ", "))
+        }
+        return parts.joined(separator: ". ") + ". \(one.at.formatted(date: .abbreviated, time: .shortened))"
     }
 
     private func export() {
@@ -327,7 +479,7 @@ struct MapWindow: View {
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "WiFi signal map.pdf"
         guard panel.runModal() == .OK, let file = panel.url else { return }
-        if !MapPage(map: map, home: monitor.home).environment(\.colorScheme, .light).frame(width: 800).background(.white).writePDF(to: file) {
+        if !MapPage(map: map, home: monitor.home).environment(\.colorScheme, .light).frame(width: 1100).background(.white).writePDF(to: file) {
             let alert = NSAlert(); alert.messageText = "The map could not be saved there."; alert.runModal()
         }
     }

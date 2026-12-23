@@ -71,19 +71,57 @@ check(Health.judge(open: nil, recent: [ok]) == .good && Health.judge(open: nil, 
 check(Health.judge(open: nil, recent: [Reading(sent: 100, got: 95, average: 5)]) == .weak, "health weak")
 
 // Signal map
-func measured(_ x: Double, _ y: Double, _ signal: Int) -> MeshCore.Measurement { .init(spot: Spot(x, y), at: t0, signal: signal, noise: -94, channel: 36, router: nil) }
-var map = SignalMap(aspect: 2)
+func measured(_ x: Double, _ y: Double, _ signal: Int, _ units: [String: Heard]? = nil, _ later: Double = 0) -> MeshCore.Measurement {
+    .init(spot: Spot(x, y), at: t0 + later, signal: signal, noise: -94, channel: 36, router: nil, units: units)
+}
+var map = SignalMap(aspect: 2, metres: 50)
 check(map.signal(at: Spot(0.5, 0.5)) == nil, "an unmeasured map is blank")
-map.measurements = [measured(0.4, 0.5, -40), measured(0.5, 0.5, -80)]
-check(map.signal(at: Spot(0.4, 0.5)) == -40, "a measured spot shows its own value")
-check(abs(map.signal(at: Spot(0.45, 0.5))! + 60) < 0.01, "halfway is halfway")
-check(map.signal(at: Spot(0.9, 0.5)) == nil, "far from any measurement stays blank")
-check(map.signal(at: Spot(0.4, 0.8)) != nil && map.signal(at: Spot(0.4, 0.9)) == nil, "reach is round on a wide plan")
+map.measurements = [measured(0.44, 0.5, -40, ["a": Heard(two: -70, five: -80)]), measured(0.5, 0.5, -80)]
+check(map.signal(at: Spot(0.44, 0.5)) == -40, "a measured spot shows its own value")
+check(abs(map.signal(at: Spot(0.47, 0.5))! + 60) < 0.01, "halfway is halfway")
+check(map.signal(at: Spot(0.61, 0.5)) == nil && map.signal(at: Spot(0.59, 0.5)) != nil, "five metres of reach")
+check(map.signal(at: Spot(0.44, 0.69)) != nil && map.signal(at: Spot(0.44, 0.71)) == nil, "reach is round on a wide plan")
+check(map.signal(at: Spot(0.5, 0.5), of: "a") == -70, "one unit's map leaves out spots that did not hear it")
 check([-40, -60, -61, -70, -71, -80, -81].map { Strength($0) } == [.strong, .strong, .fair, .fair, .weak, .weak, .poor], "bands")
 check(SignalMap.straightened(from: Spot(0.1, 0.1), to: Spot(0.8, 0.12), aspect: 1).to == Spot(0.8, 0.1), "a nearly level wall is level")
 check(SignalMap.straightened(from: Spot(0.1, 0.1), to: Spot(0.5, 0.5), aspect: 1).to == Spot(0.5, 0.5), "a slanted wall stays slanted")
 check(Middle.of([-50, -90, -51]) == -51 && Middle.of([]) == nil, "one odd sample does not matter")
 check(try JSONDecoder().decode(SignalMap.self, from: JSONEncoder().encode(map)) == map, "a map saves and opens")
+let earlier = try JSONDecoder().decode(SignalMap.self, from: Data(#"{"aspect":1.5,"walls":[],"units":{"r":{"x":0.2,"y":0.3}},"measurements":[{"spot":{"x":0.1,"y":0.1},"at":1,"signal":-50,"noise":-90,"channel":36}]}"#.utf8))
+check(earlier.metres == 60 && earlier.units["r"] == Spot(0.2, 0.3) && earlier.measurements.count == 1, "a map from 0.2 opens")
+let near = map.snapped(Spot(0.1234, 0.5))
+check(abs(near.x * 50 - 6) < 1e-9 && abs(near.y * 25 - 12.5) < 1e-9, "corners land on half metres")
+var sheet = SignalMap(aspect: 2, metres: 40)
+sheet.houses = [.init(from: Spot(0.5, 0.8), to: Spot(0.25, 0.4), name: "Main")]
+sheet.walls = [.init(from: Spot(0.3, 0.4), to: Spot(0.3, 0.8))]
+let larger = sheet.resized(to: 80)!
+check(abs(larger.metres(larger.houses[0].from, larger.houses[0].to) - sheet.metres(sheet.houses[0].from, sheet.houses[0].to)) < 1e-9, "a larger sheet keeps metres")
+check(larger.houses[0].to.x == 0.25 && sheet.resized(to: 10) == nil, "a sheet too small is refused")
+check(sheet.houses[0].holds(Spot(0.3, 0.5)) && !sheet.houses[0].holds(Spot(0.6, 0.5)), "inside a house")
+var rubbed = sheet
+check(!rubbed.erase(at: Spot(0.4, 0.6), within: 0.5) && rubbed == sheet, "rubbing empty floor does nothing")
+check(rubbed.erase(at: Spot(0.3, 0.6), within: 0.5) && rubbed.walls.isEmpty && rubbed.houses.count == 1, "rubs out the wall")
+check(rubbed.erase(at: Spot(0.5, 0.6), within: 0.5) && rubbed.houses.isEmpty, "rubs out the house")
+
+// Units by radio, and links
+let keys = ["22:33:44:55:9", "22:33:44:77:0"]
+check(MAC.unit(of: "10:22:33:44:55:98", among: keys) == keys[0] && MAC.unit(of: "1a:22:33:44:55:a0", among: keys) == keys[0], "a radio finds its unit")
+check(MAC.unit(of: "10:22:33:44:55:b0", among: keys) == nil && MAC.unit(of: "10:22:33:44:55:80", among: keys) == nil, "a neighbour's radio does not")
+var site = SignalMap(aspect: 1, metres: 100)
+site.units = ["r": Spot(0.1, 0.1), "a": Spot(0.4, 0.1), "b": Spot(0.8, 0.1)]
+check(site.likelyLinks(router: "r", nodes: ["a", "b"]).isEmpty, "no links before measuring beside units")
+site.measurements = [measured(0.4, 0.11, -40, ["r": Heard(two: -60, five: -75), "a": Heard(five: -20)]),
+                     measured(0.8, 0.1, -40, ["r": Heard(two: -88), "a": Heard(five: -81)]), measured(0.6, 0.1, -40, ["b": Heard(five: -30), "r": Heard(five: -31)])]
+let links = site.likelyLinks(router: "r", nodes: ["a", "b"])
+check(links == [MeshLink(node: "a", to: "r", signal: -75, way: "5 GHz"), MeshLink(node: "b", to: "a", signal: -81, way: "5 GHz")], "the likely layout follows the strongest links, from beside units only")
+site.measurements.append(measured(0.4, 0.1, -40, ["r": Heard(five: -65)], 60))
+check(site.likelyLinks(router: "r", nodes: ["a", "b"]).first?.signal == -65, "the newest measurement beside a unit counts")
+check(Tree.order(router: "r", nodes: ["b", "a", "c"], links: links).map { "\($0.key)\($0.depth ?? -1)" } == ["r0", "a1", "b2", "c-1"], "layout order")
+check(Tree.order(router: "r", nodes: ["a", "b"], links: [MeshLink(node: "a", to: "b", signal: nil, way: ""), MeshLink(node: "b", to: "a", signal: nil, way: "")]).count == 3, "a loop ends")
+let told = Data(#"{"get_cfg_clientlist":[{"mac":"10:22:33:44:55:90","online":"1","re_path":"0"},{"mac":"10:22:33:44:77:00","online":"1","re_path":"4","rssi5g":"-80","pap5g":"10:22:33:44:55:94","rssi2g":""},{"mac":"10:22:33:44:88:00","online":"1","re_path":"2","rssi2g":"-84","pap2g":"12:22:33:44:77:01"},{"mac":"10:22:33:44:99:00","online":"0","re_path":"4","pap5g":"10:22:33:44:55:94"},{"mac":"10:22:33:44:AA:00","online":"1","re_path":"1"}]}"#.utf8)
+check(RouterMesh.read(told, keys: keys) == [MeshLink(node: keys[1], to: keys[0], signal: -80, way: "5 GHz"), MeshLink(node: "22:33:44:88:0", to: keys[1], signal: -84, way: "2.4 GHz"),
+                                            MeshLink(node: "22:33:44:aa:0", to: keys[0], signal: nil, way: "Cable")], "the router's own layout")
+check(RouterMesh.read(Data("<HTML>login".utf8), keys: keys) == nil, "a login page is not a layout")
 
 // History and report
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("meshcheck-\(UUID().uuidString)")

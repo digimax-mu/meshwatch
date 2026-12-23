@@ -96,6 +96,9 @@ final class Monitor: ObservableObject {
         }
     }
 
+    /// Listening on other channels delays the Mac's own traffic; that is not a fault of the network.
+    func hold(for seconds: TimeInterval) { quietUntil = max(quietUntil, Date().addingTimeInterval(seconds)); spell += 1 }
+
     func stop() { loop?.cancel(); saveMinute(); saveApps() }
 
     // MARK: Choosing the network

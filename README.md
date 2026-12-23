@@ -5,7 +5,8 @@ A macOS menu bar app that watches a home WiFi network with an ASUS AiMesh (a mai
 - **Green, orange or red** in the menu bar; the symbol changes shape as well.
 - **Dropouts** with time, length and likely place: this Mac's WiFi, the router link, the internet line or one node.
 - **Speed test** on request and once a day. It also measures the pings lost while the line is full, which an idle test cannot show.
-- **Signal map**: load a floor plan or draw the walls, walk around with the Mac and click where you stand to colour the plan by signal strength.
+- **Signal map**: draw your houses (or load a floor plan), walk around with the Mac and click where you stand. It shows the signal of your connection or of any one unit.
+- **Mesh layout**: which unit connects through which, with dBm per link, read from an ASUS router after signing in, or estimated from measurements beside each unit.
 - **Report** over 24 hours or 7 days, with PDF export.
 
 It needs no router password and changes nothing on the router.
@@ -28,6 +29,10 @@ scripts/make-app.sh 0.1.0
 ```
 
 `swift run meshcheck` runs the checks. `MeshWatch --check` finds and pings the units once in a terminal; `MeshWatch --snapshot <folder>` draws the windows from made-up readings; `MeshWatch --measure` takes one signal reading.
+
+## Permissions and sign-in
+
+Location: macOS hides which WiFi unit is which without it. The app never asks for the position itself. Router sign-in: optional; the password goes only to the router's own address, over HTTPS (port 8443), and is kept in the login keychain if you choose. Routers sign their own certificate, so the app cannot prove it is talking to the router beyond its address. It reads the layout, signs out, and changes nothing.
 
 ## Updates
 

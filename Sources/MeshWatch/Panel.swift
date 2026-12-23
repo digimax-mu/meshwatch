@@ -21,6 +21,7 @@ struct Panel: View {
     @ObservedObject var updates: Updates
     var showReport: () -> Void
     var showMap: () -> Void
+    var showLayout: () -> Void
     @State private var settings = false
 
     var body: some View {
@@ -104,10 +105,11 @@ struct Panel: View {
                 .buttonStyle(.borderedProminent).disabled(monitor.place == .looking)
         } else {
             HStack {
-                Button(monitor.testing ? "Testing…" : "Test Speed") { Task { await monitor.testSpeed() } }
+                Button(monitor.testing ? "Testing…" : "Speed") { Task { await monitor.testSpeed() } }
                     .disabled(monitor.testing || monitor.place != .home)
                 Button("Report") { showReport() }
-                Button("Signal Map") { showMap() }
+                Button("Map") { showMap() }
+                Button("Mesh") { showLayout() }
                 Spacer()
                 Button { settings.toggle() } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings")
             }

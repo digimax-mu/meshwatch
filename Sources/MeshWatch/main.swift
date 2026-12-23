@@ -19,11 +19,13 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // Made afresh each time, so that the report is always of now.
     func showReport() { show("MeshWatch Report", ReportWindow(monitor: monitor)) }
-    func showMap() { show("MeshWatch Signal Map", MapWindow(map: map, monitor: monitor)) }
+    func showMap() { show("MeshWatch Signal Map", MapWindow(map: map, monitor: monitor, showLayout: showLayout), wide: 1240, high: 900) }
+    func showLayout() { show("MeshWatch Mesh Layout", LayoutWindow(map: map, monitor: monitor, showMap: showMap)) }
 
-    private func show(_ title: String, _ view: some View) {
+    private func show(_ title: String, _ view: some View, wide: Double = 860, high: Double = 720) {
+        let room = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 800)
         let window = windows[title] ?? {
-            let made = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 720), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            let made = NSWindow(contentRect: NSRect(x: 0, y: 0, width: min(wide, room.width - 40), height: min(high, room.height - 60)), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             made.title = title
             made.isReleasedWhenClosed = false
             made.delegate = self
@@ -41,7 +43,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 struct MeshWatchApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     var body: some Scene {
-        MenuBarExtra { Panel(monitor: delegate.monitor, updates: delegate.updates, showReport: delegate.showReport, showMap: delegate.showMap) } label: { MenuIcon(monitor: delegate.monitor) }
+        MenuBarExtra { Panel(monitor: delegate.monitor, updates: delegate.updates, showReport: delegate.showReport, showMap: delegate.showMap, showLayout: delegate.showLayout) } label: { MenuIcon(monitor: delegate.monitor) }
             .menuBarExtraStyle(.window)
     }
 }
@@ -81,11 +83,12 @@ func checkOnce() async {
     let map = MapModel(folder: folder.appendingPathComponent("pretend-map"))
     map.pretend()
     try png(MapPage(map: map, home: monitor.home!).environment(\.colorScheme, .light).frame(width: 720).background(.white), folder.appendingPathComponent("map.png"))
+    try png(LinkTree(home: monitor.home!, links: map.likely(monitor.home!)).environment(\.colorScheme, .light).padding(20).background(.white), folder.appendingPathComponent("tree.png"))
     for scheme in [ColorScheme.light, .dark] {
         let name = scheme == .light ? "light" : "dark"
         NSApplication.shared.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let back = scheme == .light ? Color.white : Color(white: 0.1)
-        try png(Panel(monitor: monitor, updates: Updates(), showReport: {}, showMap: {}).environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("panel-\(name).png"))
+        try png(Panel(monitor: monitor, updates: Updates(), showReport: {}, showMap: {}, showLayout: {}).environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("panel-\(name).png"))
         try png(ReportPage(report: Report(entries, from: from, to: now, step: 900), home: monitor.home!).environment(\.colorScheme, scheme).frame(width: 720).background(back), folder.appendingPathComponent("report-\(name).png"))
     }
 }
@@ -99,6 +102,10 @@ func checkOnce() async {
 let arguments = CommandLine.arguments
 if arguments.contains("--check") {
     await checkOnce()
+} else if arguments.contains("--router") {
+    // Only whether the router's secure page answers; nobody signs in.
+    let route = await Tool.route(fallback: nil)
+    do { print("secure page: \(try await RouterReader(address: route?.gateway ?? "").answers())") } catch { print(error.localizedDescription) }
 } else if arguments.contains("--measure") {
     let route = await Tool.route(fallback: nil)
     print(await MapModel.measure(at: Spot(0, 0), router: route?.gateway).map { "\($0.signal) dBm, noise \($0.noise), channel \($0.channel), router \($0.router.map { "\($0.got)/\($0.sent) \(Words.ms($0.average))" } ?? "not asked")" } ?? "This Mac is not on WiFi.")

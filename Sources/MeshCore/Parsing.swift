@@ -157,6 +157,16 @@ public enum MAC {
     /// One name for one unit. A node changes the first byte and the last digit of its address when its uplink
     /// changes between cable and WiFi (50:…:60 and 56:…:62), so neither is part of the name.
     public static func unitKey(_ mac: String) -> String { String(mac.dropFirst(3).dropLast(1)) }
+
+    /// Which of `keys` a radio belongs to. A unit's radios count up from its own address (…:9c, …:a0),
+    /// so the digit before the last may be one higher.
+    public static func unit(of radio: String, among keys: [String]) -> String? {
+        guard let mac = normal(radio) else { return nil }
+        func number(_ key: String) -> Int? { Int(key.replacingOccurrences(of: ":", with: ""), radix: 16) }
+        let key = unitKey(mac)
+        if keys.contains(key) { return key }
+        return keys.first { one in number(one).map { $0 + 1 } == number(key) }
+    }
 }
 
 public enum IPv4 {
@@ -169,5 +179,25 @@ public enum IPv4 {
         guard isAddress(address) else { return [] }
         let stem = address.split(separator: ".").dropLast().joined(separator: ".")
         return (1...254).map { "\(stem).\($0)" }
+    }
+}
+
+/// The router's own account of its mesh (`get_cfg_clientlist()`).
+public enum RouterMesh {
+    /// The links it reports, and the names it has for the units. Nil when the reply is something else, such as the login page.
+    public static func read(_ data: Data, keys: [String]) -> [MeshLink]? {
+        guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = reply["get_cfg_clientlist"] as? [[String: Any]] else { return nil }
+        func text(_ item: [String: Any], _ name: String) -> String { (item[name] as? String) ?? (item[name] as? NSNumber)?.stringValue ?? "" }
+        let known = list.compactMap { item in MAC.normal(text(item, "mac")).map { MAC.unit(of: $0, among: keys) ?? MAC.unitKey($0) } }
+        return list.compactMap { item in
+            guard let mac = MAC.normal(text(item, "mac")), text(item, "online") == "1", let path = Int(text(item, "re_path")), path > 0 else { return nil }
+            let node = MAC.unit(of: mac, among: known) ?? MAC.unitKey(mac)
+            // 1, 16, 32 and 64 are cables; 2 is 2.4 GHz; 128 and 512 are 6 GHz; the rest involve 5 GHz.
+            if [1, 16, 32, 64].contains(path) { return MeshLink(node: node, to: known.first ?? node, signal: nil, way: "Cable") }
+            let (way, signals, parent) = path == 2 ? ("2.4 GHz", ["rssi2g"], "pap2g")
+                : path == 128 || path == 512 ? ("6 GHz", ["rssi6g", "rssi6gl", "rssi6gh"], "pap6g") : ("5 GHz", ["rssi5g", "rssi5gh", "rssi5gl"], "pap5g")
+            guard let to = MAC.unit(of: text(item, parent), among: known), to != node else { return nil }
+            return MeshLink(node: node, to: to, signal: signals.compactMap { Int(text(item, $0)) }.first { $0 < 0 }, way: way)
+        }
     }
 }
