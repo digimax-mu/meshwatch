@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 (2026-12-23)
+
+- Draw rooms: thinner boxes with their name inside. Click any box to rename it or switch it between house and room. Map > Turn All Houses Into Rooms changes a whole drawing at once.
+- Fixed: after erasing a house, the next one could get a number already in use.
+
 ## 0.3.0 (2026-12-23)
 
 - Mesh layout: which unit connects through which, with dBm for each link. Read from the router after signing in once (over HTTPS, kept in the keychain), or estimated from measurements taken right beside each unit.

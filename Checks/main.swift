@@ -98,6 +98,16 @@ let larger = sheet.resized(to: 80)!
 check(abs(larger.metres(larger.houses[0].from, larger.houses[0].to) - sheet.metres(sheet.houses[0].from, sheet.houses[0].to)) < 1e-9, "a larger sheet keeps metres")
 check(larger.houses[0].to.x == 0.25 && sheet.resized(to: 10) == nil, "a sheet too small is refused")
 check(sheet.houses[0].holds(Spot(0.3, 0.5)) && !sheet.houses[0].holds(Spot(0.6, 0.5)), "inside a house")
+var plan = sheet
+plan.houses = [.init(from: Spot(0, 0), to: Spot(0.5, 0.5), name: "House 1"), .init(from: Spot(0.1, 0.1), to: Spot(0.2, 0.2), name: "House 20"),
+               .init(from: Spot(0.6, 0.6), to: Spot(0.7, 0.7), name: "House 20"), .init(from: Spot(0.8, 0.8), to: Spot(0.9, 0.9), name: "Kitchen")]
+check(plan.nextName(room: false) == "House 21" && plan.nextName(room: true) == "Room 1", "a number is never used twice")
+check(plan.box(at: Spot(0.15, 0.15)) == 1 && plan.box(at: Spot(0.3, 0.3)) == 0 && plan.box(at: Spot(0.55, 0.55)) == nil, "the room before the house around it")
+for index in plan.houses.indices { plan.turn(index, intoRoom: true) }
+check(plan.houses.map(\.name) == ["Room 1", "Room 2", "Room 3", "Kitchen"] && plan.houses.allSatisfy(\.isRoom), "boxes become rooms, typed names stay")
+check(plan.resized(to: 80)!.houses.allSatisfy(\.isRoom), "a room stays a room on a larger sheet")
+let boxes = try JSONDecoder().decode(SignalMap.House.self, from: Data(#"{"from":{"x":0,"y":0},"to":{"x":1,"y":1},"name":"House 1"}"#.utf8))
+check(!boxes.isRoom, "a box from 0.3.0 is a house")
 var rubbed = sheet
 check(!rubbed.erase(at: Spot(0.4, 0.6), within: 0.5) && rubbed == sheet, "rubbing empty floor does nothing")
 check(rubbed.erase(at: Spot(0.3, 0.6), within: 0.5) && rubbed.walls.isEmpty && rubbed.houses.count == 1, "rubs out the wall")

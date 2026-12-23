@@ -5,7 +5,7 @@ A macOS menu bar app that watches a home WiFi network with an ASUS AiMesh (a mai
 - **Green, orange or red** in the menu bar; the symbol changes shape as well.
 - **Dropouts** with time, length and likely place: this Mac's WiFi, the router link, the internet line or one node.
 - **Speed test** on request and once a day. It also measures the pings lost while the line is full, which an idle test cannot show.
-- **Signal map**: draw your houses (or load a floor plan), walk around with the Mac and click where you stand. It shows the signal of your connection or of any one unit.
+- **Signal map**: draw your houses and rooms (or load a floor plan), walk around with the Mac and click where you stand. It shows the signal of your connection or of any one unit.
 - **Mesh layout**: which unit connects through which, with dBm per link, read from an ASUS router after signing in, or estimated from measurements beside each unit.
 - **Report** over 24 hours or 7 days, with PDF export.
 

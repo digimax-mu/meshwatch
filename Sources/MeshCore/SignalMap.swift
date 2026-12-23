@@ -62,7 +62,11 @@ public struct SignalMap: Codable, Equatable, Sendable {
     }
     public struct House: Codable, Equatable, Sendable {
         public var from: Spot, to: Spot, name: String
-        public init(from: Spot, to: Spot, name: String) {
+        /// Nil on maps from before 0.3.1, which had houses only.
+        private var room: Bool?
+        public var isRoom: Bool { get { room ?? false } set { room = newValue } }
+        public init(from: Spot, to: Spot, name: String, isRoom: Bool = false) {
+            room = isRoom
             self.from = Spot(min(from.x, to.x), min(from.y, to.y)); self.to = Spot(max(from.x, to.x), max(from.y, to.y)); self.name = name
         }
         public var sides: [Wall] {
@@ -139,11 +143,31 @@ public struct SignalMap: Codable, Equatable, Sendable {
         func moved(_ spot: Spot) -> Spot { Spot(spot.x * share, spot.y * share) }
         var new = self
         new.metres = wide
-        new.houses = houses.map { House(from: moved($0.from), to: moved($0.to), name: $0.name) }
+        new.houses = houses.map { House(from: moved($0.from), to: moved($0.to), name: $0.name, isRoom: $0.isRoom) }
         new.walls = walls.map { Wall(from: moved($0.from), to: moved($0.to)) }
         new.units = units.mapValues(moved)
         new.measurements = measurements.map { var one = $0; one.spot = moved($0.spot); return one }
         return new
+    }
+
+    /// "Room 4" when Room 3 is the highest in use, so that a name never comes twice.
+    public func nextName(room: Bool) -> String {
+        let word = room ? "Room " : "House "
+        return word + "\((houses.compactMap { $0.name.hasPrefix(word) ? Int($0.name.dropFirst(word.count)) : nil }.max() ?? 0) + 1)"
+    }
+
+    /// The smallest box around a spot: a room rather than the house it is in.
+    public func box(at spot: Spot) -> Int? {
+        func area(_ index: Int) -> Double { (houses[index].to.x - houses[index].from.x) * (houses[index].to.y - houses[index].from.y) }
+        return houses.indices.filter { houses[$0].holds(spot) }.min { area($0) < area($1) }
+    }
+
+    /// Turns one box into a room or back. A name the app gave is replaced; one that was typed stays.
+    public mutating func turn(_ index: Int, intoRoom room: Bool) {
+        guard houses[index].isRoom != room else { return }
+        let parts = houses[index].name.split(separator: " ")
+        if parts.count == 2, parts[0] == (room ? "House" : "Room"), Int(parts[1]) != nil { houses[index].name = nextName(room: room) }
+        houses[index].isRoom = room
     }
 
     /// Rubs out the wall or house whose line is nearest to `spot`, within `metres`. False if there is none.

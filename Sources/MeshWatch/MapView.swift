@@ -90,6 +90,8 @@ final class MapModel: ObservableObject {
     func add(_ wall: SignalMap.Wall) { change { $0.walls.append(wall) } }
     func add(_ house: SignalMap.House) { change { $0.houses.append(house) } }
     func name(_ house: Int, _ name: String) { if map?.houses.indices.contains(house) == true, map?.houses[house].name != name { change { $0.houses[house].name = name } } }
+    func turn(_ index: Int, intoRoom room: Bool) { change { $0.turn(index, intoRoom: room) } }
+    func turnAllIntoRooms() { change { for index in $0.houses.indices { $0.turn(index, intoRoom: true) } } }
     func erase(at spot: Spot, within far: Double) { if var next = map, next.erase(at: spot, within: far) { change { $0 = next } } }
     /// A drawing gets a larger or smaller sheet; a picture is only told how wide it really is.
     func resize(to metres: Double) {
@@ -167,7 +169,8 @@ final class MapModel: ObservableObject {
         add(SignalMap.House(from: Spot(0.06, 0.1), to: Spot(0.36, 0.5), name: "Main house"))
         add(SignalMap.House(from: Spot(0.48, 0.12), to: Spot(0.68, 0.4), name: "Cottage"))
         add(SignalMap.House(from: Spot(0.6, 0.62), to: Spot(0.9, 0.9), name: "Pool house"))
-        add(SignalMap.Wall(from: Spot(0.2, 0.1), to: Spot(0.2, 0.35)))
+        add(SignalMap.House(from: Spot(0.06, 0.1), to: Spot(0.2, 0.35), name: "Study", isRoom: true))
+        add(SignalMap.House(from: Spot(0.2, 0.1), to: Spot(0.36, 0.35), name: "Living room", isRoom: true))
         place("r", at: Spot(0.12, 0.2)); place("a", at: Spot(0.55, 0.22)); place("b", at: Spot(0.72, 0.74))
         for (x, y, signal, r, a, b) in [(0.13, 0.26, -42, -41, -76, -91), (0.28, 0.2, -55, -55, -70, -90), (0.25, 0.43, -58, -58, -74, -88), (0.42, 0.3, -66, -69, -66, -84),
                                         (0.57, 0.27, -45, -76, -45, -80), (0.62, 0.5, -72, -84, -72, -73), (0.76, 0.76, -48, -90, -81, -48)] {
@@ -198,9 +201,17 @@ struct MapDrawing: View {
                 if let plan = map.plan { Image(nsImage: plan).resizable() } else { grid(size) }
                 if let heat = map.heat { Image(decorative: heat, scale: 1).resizable().interpolation(.none) }
                 Path { path in
-                    for wall in (map.map?.walls ?? []) + (map.map?.houses.flatMap(\.sides) ?? []) + draft { path.move(to: point(wall.from, size)); path.addLine(to: point(wall.to, size)) }
+                    for wall in (map.map?.walls ?? []) + (map.map?.houses.filter { !$0.isRoom }.flatMap(\.sides) ?? []) + draft { path.move(to: point(wall.from, size)); path.addLine(to: point(wall.to, size)) }
                 }.stroke(ink, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                ForEach(Array((map.map?.houses ?? []).enumerated()), id: \.offset) { _, house in
+                Path { path in
+                    for wall in map.map?.houses.filter(\.isRoom).flatMap(\.sides) ?? [] { path.move(to: point(wall.from, size)); path.addLine(to: point(wall.to, size)) }
+                }.stroke(ink.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                ForEach(Array((map.map?.houses.filter(\.isRoom) ?? []).enumerated()), id: \.offset) { _, room in
+                    // Inside the room, cut short rather than running over the next one.
+                    Text(room.name).font(.caption).foregroundStyle(ink.opacity(0.8)).lineLimit(1).frame(width: max(0, (room.to.x - room.from.x) * size.width - 6))
+                        .position(x: (room.from.x + room.to.x) / 2 * size.width, y: room.from.y * size.height + 10)
+                }
+                ForEach(Array((map.map?.houses.filter { !$0.isRoom } ?? []).enumerated()), id: \.offset) { _, house in
                     Text(house.name).font(.callout.weight(.semibold)).foregroundStyle(ink).fixedSize().position(x: (house.from.x + house.to.x) / 2 * size.width, y: max(10, house.from.y * size.height - 13))
                 }
                 ForEach(Array(links.enumerated()), id: \.offset) { _, link in linkLine(link, size) }
@@ -280,7 +291,7 @@ struct MapPage: View {
 }
 
 struct MapWindow: View {
-    private enum Mode: Hashable { case houses, walls, erase, unit(String), measure }
+    private enum Mode: Hashable { case houses, rooms, walls, erase, unit(String), measure }
     @ObservedObject var map: MapModel
     @ObservedObject var monitor: Monitor
     var showLayout: () -> Void
@@ -338,6 +349,7 @@ struct MapWindow: View {
                 Text("Measure here").tag(Mode.measure)
                 Divider()
                 Text("Draw houses").tag(Mode.houses)
+                Text("Draw rooms").tag(Mode.rooms)
                 Text("Draw walls").tag(Mode.walls)
                 Text("Erase").tag(Mode.erase)
                 Divider()
@@ -354,6 +366,7 @@ struct MapWindow: View {
             Menu("Map") {
                 Button("New Drawing") { startingOver = { map.startBlank() } }
                 Button("New From a Floor Plan…") { startingOver = { map.choosePlan() } }
+                Button("Turn All Houses Into Rooms") { map.turnAllIntoRooms(); house = nil }.disabled(!(map.map?.houses.contains { !$0.isRoom } ?? false))
                 Button("Remove All Measurements") { map.clearMeasurements(); chosen = nil }.disabled(map.map?.measurements.isEmpty ?? true)
                 Divider()
                 Button("Export PDF…") { export() }
@@ -378,9 +391,10 @@ struct MapWindow: View {
         if map.measuring != nil { return permission.given ? "Measuring. Stand still for about ten seconds…" : "Measuring. Stand still for a few seconds…" }
         let paper = map.plan == nil ? " Squares are \(Int(MapDrawing.square(map.map?.metres ?? 60))) m." : ""
         switch mode {
-        case .houses: return "Drag from corner to corner of each house, then type its name." + paper
+        case .houses: return "Drag from corner to corner of each house, then type its name. Click one to change it." + paper
+        case .rooms: return "Drag from corner to corner of each room, then type its name. Click one to change it." + paper
         case .walls: return "Drag to draw each wall." + paper
-        case .erase: return "Click a wall or the edge of a house to remove it."
+        case .erase: return "Click a wall, or the edge of a room or house, to remove it."
         case .unit(let key): return "Click where \(monitor.home?.name(key) ?? "the unit") stands."
         case .measure: return "Stand somewhere, then click that place. Also measure right beside each unit."
         }
@@ -416,7 +430,7 @@ struct MapWindow: View {
     private func drawing(_ drag: DragGesture.Value, _ size: CGSize) -> [SignalMap.Wall] {
         let from = corner(drag.startLocation, size), to = corner(drag.location, size)
         switch mode {
-        case .houses: return SignalMap.House(from: from, to: to, name: "").sides
+        case .houses, .rooms: return SignalMap.House(from: from, to: to, name: "").sides
         case .walls: return [SignalMap.straightened(from: from, to: to, aspect: map.map?.aspect ?? 1)]
         default: return []
         }
@@ -430,10 +444,11 @@ struct MapWindow: View {
         let far = hypot(drag.translation.width, drag.translation.height) > 8
         house = nil
         switch mode {
-        case .houses:
-            let new = SignalMap.House(from: corner(drag.startLocation, size), to: corner(drag.location, size), name: "House \(plan.houses.count + 1)")
+        case .houses, .rooms:
+            let room = mode == .rooms
+            let new = SignalMap.House(from: corner(drag.startLocation, size), to: corner(drag.location, size), name: plan.nextName(room: room), isRoom: room)
             if far, new.to.x > new.from.x, new.to.y > new.from.y { map.add(new); pick(plan.houses.count) }
-            else if let index = plan.houses.lastIndex(where: { $0.holds(here) }) { pick(index) }
+            else if let index = plan.box(at: here) { pick(index) }
         case .walls: if far, let wall = drawn.first, wall.from != wall.to { map.add(wall) }
         case .erase: map.erase(at: here, within: 10 / metre)
         case .unit(let key): map.place(key, at: here)
@@ -456,7 +471,11 @@ struct MapWindow: View {
                 let lengths = draft.prefix(2).map { String(format: "%.1f m", plan.metres($0.from, $0.to)) }
                 Text(draft.count == 1 ? plan.metres(wall.from, wall.to).formatted(.number.precision(.fractionLength(1))) + " m" : lengths.joined(separator: " by ")).monospacedDigit()
             } else if let house {
-                TextField("House name", text: $houseName).frame(width: 200).onSubmit { map.name(house, houseName); self.house = nil }
+                TextField("Name", text: $houseName).frame(width: 200).onSubmit { map.name(house, houseName); self.house = nil }
+                Picker("Kind", selection: Binding(get: { map.map?.houses.indices.contains(house) == true && map.map!.houses[house].isRoom },
+                                                 set: { map.name(house, houseName); map.turn(house, intoRoom: $0); houseName = map.map?.houses[house].name ?? "" })) {
+                    Text("House").tag(false); Text("Room").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Button("Done") { map.name(house, houseName); self.house = nil }.controlSize(.small)
             } else if let chosen {
                 Text(words(chosen)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
