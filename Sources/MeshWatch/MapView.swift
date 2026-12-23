@@ -318,7 +318,7 @@ struct MapWindow: View {
                 Text("\(chosen.signal) dBm, \(Strength(Double(chosen.signal)).words.lowercased()). \(chosen.signal - chosen.noise) dB above the noise, channel \(chosen.channel)."
                     + (chosen.router.map { " Router: \(Words.percent($0.loss)) lost, \(Words.ms($0.average))." } ?? "") + " \(chosen.at.formatted(date: .abbreviated, time: .shortened))").monospacedDigit()
                 Button("Remove") { map.remove(chosen); self.chosen = nil }.controlSize(.small)
-            } else { Text("\(map.map?.measurements.count ?? 0) places measured. Colour between them is an estimate.") }
+            } else { Text("Places measured: \(map.map?.measurements.count ?? 0). Colour between them is an estimate.") }
         }.font(.callout).frame(minHeight: 22)
     }
 
