@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-23)
+
+- The first version delivered by MeshWatch's own updater. Nothing else has changed.
+
 ## 0.1.0 (2026-12-23)
 
 - Menu bar app that finds a home router and its AiMesh nodes and pings them, and the internet, every 10 seconds.
