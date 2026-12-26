@@ -67,6 +67,22 @@ check(tracker.take(nil, at: t0 + 50)?.seconds == 30, "length")
 _ = tracker.take(Fault(.mac), at: t0 + 60); _ = tracker.take(Fault(.mac), at: t0 + 70); tracker.forget()
 check(tracker.take(nil, at: t0 + 80) == nil, "sleep forgets an open dropout")
 
+// The Mac carried from one unit to another
+let mute = Reading(sent: 5, got: 0), fine = Reading(sent: 5, got: 5, average: 9)
+func rounds(_ moves: Bool, _ last: Int, _ round: [String: Reading]) -> Dropout? {
+    var roaming = Roaming(), tracker = DropoutTracker()
+    roaming.on("a", at: t0); roaming.on(nil, at: t0 + 5); roaming.on(moves ? "b" : "a", at: t0 + 10)
+    for step in 1...last { _ = tracker.take(Fault.read(roaming.trusted(round, router: "r", at: t0 + Double(step) * 10), router: "r"), at: t0 + Double(step) * 10) }
+    return tracker.current
+}
+let left = ["r": fine, Fault.internetKey: fine, "a": mute, "b": fine]
+check(rounds(true, 24, left) == nil, "a node left behind is quiet for four minutes: no dropout")
+check(rounds(false, 3, left)?.fault == Fault(.nodes, units: ["a"]), "the same quiet without a move is one")
+check(rounds(true, 40, left)?.start == t0 + 310, "still quiet after five minutes is one")
+check(rounds(true, 3, ["r": mute, Fault.internetKey: mute, "a": mute, "b": fine])?.fault.place == .router, "a router out of reach counts at once")
+check(rounds(true, 3, ["r": fine, Fault.internetKey: mute, "a": mute, "b": fine])?.fault == Fault(.internet), "so does the internet line")
+check(rounds(true, 3, ["r": mute, Fault.internetKey: mute, "a": mute, "b": mute])?.fault.place == .mac, "and this Mac's own link")
+
 check(Health.judge(open: nil, recent: [ok]) == .good && Health.judge(open: nil, recent: []) == .paused, "health good, paused")
 check(Health.judge(open: nil, recent: [Reading(sent: 100, got: 95, average: 5)]) == .weak, "health weak")
 

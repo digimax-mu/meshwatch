@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-26)
+
+- Fixed: carrying the Mac to another unit logged dropouts of the unit left behind. For a few minutes macOS still sends its pings the old way, so for five minutes after a move a silent node no longer counts. Faults of the router, the internet line and this Mac's WiFi still count at once.
+
 ## 0.5.0 (2026-12-26)
 
 - Each speed test records which unit the Mac was on and its signal. The new Speed page in the Mesh window shows the units side by side, says which one the Mac is on now, and tests it with one click.

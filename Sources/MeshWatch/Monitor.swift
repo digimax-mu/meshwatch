@@ -51,6 +51,7 @@ final class Monitor: ObservableObject {
 
     let history: History?
     private var tracker = DropoutTracker()
+    private var roaming = Roaming()
     private var recent: [(at: Date, round: [String: Reading])] = []
     private var minute: (start: Int, units: [String: Reading], traffic: Bytes)?
     private var counters: (interface: String, at: Date, bytes: Bytes)?
@@ -198,7 +199,9 @@ final class Monitor: ObservableObject {
         guard spell == self.spell, !testing else { return }
         place = .home
         let now = Date()
-        take(round.filter { key, _ in key == Fault.internetKey || self.home!.units.contains { $0.key == key } }, at: now)
+        roaming.on(Radio.now(keys: self.home!.units.map(\.key), interface: route.interface)?.unit, at: now)
+        let known = round.filter { key, _ in key == Fault.internetKey || self.home!.units.contains { $0.key == key } }
+        take(roaming.trusted(known, router: self.home!.router.key, at: now), at: now)
         traffic(route.interface, at: now)
         await lookAtApps()
         await lookForNodes(round, gateway: route.gateway)
@@ -314,7 +317,8 @@ final class Monitor: ObservableObject {
         guard spell == self.spell else { return }
         // A Mac that moved to another unit halfway measured neither.
         let after = Radio.now(keys: home.units.map(\.key), interface: interface), stayed = before != nil && before?.unit == after?.unit
-        let result = SpeedTest(down: speed?.down, up: speed?.up, busy: busy, unit: stayed ? after?.unit : nil, signal: stayed ? after?.signal : nil)
+        roaming.on(after?.unit, at: Date())
+        let result = SpeedTest(down: speed?.down, up: speed?.up, busy: roaming.trusted(busy, router: home.router.key, at: Date()), unit: stayed ? after?.unit : nil, signal: stayed ? after?.signal : nil)
         lastTest = (Date(), result)
         tests = tests.filter { $0.at > Date() - 7 * 86400 } + [(Date(), result)]
         save(Entry(at: Date(), speed: result))

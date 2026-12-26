@@ -33,6 +33,29 @@ public struct Dropout: Codable, Equatable, Sendable {
     public init(start: Date, end: Date, fault: Fault) { self.start = start; self.end = end; self.fault = fault }
 }
 
+/// When the Mac moves to another unit it goes on sending to nodes by the way it knew before, for a minute or a few.
+/// Until macOS learns the new way those nodes seem silent while nothing is wrong with them.
+public struct Roaming: Sendable {
+    public static let settles: TimeInterval = 300
+    private var unit: String?, moved: Date?
+    public init() {}
+
+    /// The unit the Mac is on now. Nil (unknown, or no WiFi for a moment) says nothing.
+    public mutating func on(_ now: String?, at date: Date) {
+        guard let now else { return }
+        if let unit, unit != now { moved = date }
+        unit = now
+    }
+
+    /// A round without the nodes whose silence proves nothing. A round in which the router is out of reach is left whole:
+    /// that is a fault of its own, and the nodes tell where.
+    public func trusted(_ round: [String: Reading], router: String, at date: Date) -> [String: Reading] {
+        guard let moved, date.timeIntervalSince(moved) < Roaming.settles,
+              !(round[router]?.isDown ?? false) || !(round[Fault.internetKey]?.isDown ?? true) else { return round }
+        return round.filter { $0.key == router || $0.key == Fault.internetKey || !$0.value.isDown }
+    }
+}
+
 /// Turns rounds into dropouts. Two bad rounds in a row make one, so a single lost burst is not reported.
 public struct DropoutTracker: Sendable {
     public private(set) var current: Dropout?
