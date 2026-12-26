@@ -12,7 +12,36 @@ public struct SpeedTest: Codable, Equatable, Sendable {
     public var up: Double?
     /// Pings sent while the line was busy.
     public var busy: [String: Reading]
-    public init(down: Double?, up: Double?, busy: [String: Reading]) { self.down = down; self.up = up; self.busy = busy }
+    /// The unit this Mac was on from start to finish, and how strongly it heard it (dBm). Nil when not known, on a cable, or on tests from before 0.5.0.
+    public var unit: String?
+    public var signal: Int?
+    public init(down: Double?, up: Double?, busy: [String: Reading], unit: String? = nil, signal: Int? = nil) {
+        self.down = down; self.up = up; self.busy = busy; self.unit = unit; self.signal = signal
+    }
+}
+
+/// How fast the internet was through one unit.
+public struct SpeedByUnit: Equatable, Sendable {
+    public var unit: String
+    /// The middle of the last three finished tests: one test alone can be far off.
+    public var down: Double, up: Double
+    public var tests: Int, last: Date, signal: Int?
+    public init(unit: String, down: Double, up: Double, tests: Int, last: Date, signal: Int?) {
+        self.unit = unit; self.down = down; self.up = up; self.tests = tests; self.last = last; self.signal = signal
+    }
+
+    public static func compare(_ tests: [(at: Date, result: SpeedTest)]) -> [SpeedByUnit] {
+        func middle(_ values: [Double]) -> Double {
+            let sorted = values.sorted(), half = sorted.count / 2
+            return sorted.count % 2 == 1 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2
+        }
+        let done = tests.filter { $0.result.unit != nil && $0.result.down != nil && $0.result.up != nil }.sorted { $0.at > $1.at }
+        return Dictionary(grouping: done, by: { $0.result.unit! }).map { unit, all in
+            let recent = all.prefix(3)
+            return SpeedByUnit(unit: unit, down: middle(recent.map { $0.result.down! }), up: middle(recent.map { $0.result.up! }),
+                             tests: all.count, last: all[0].at, signal: all[0].result.signal)
+        }.sorted { ($1.down, $0.unit) < ($0.down, $1.unit) }
+    }
 }
 
 /// One line of the history file. Exactly one of the optional parts is filled.

@@ -104,6 +104,7 @@ func checkOnce() async {
             }
         }
         try png(pages.environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("router-\(name).png"))
+        try png(SpeedTable(rows: SpeedByUnit.compare(monitor.tests), home: monitor.home!).padding(20).environment(\.colorScheme, scheme).background(back), folder.appendingPathComponent("speed-\(name).png"))
         try png(ReportPage(report: Report(entries, from: from, to: now, step: 900), home: monitor.home!).environment(\.colorScheme, scheme).frame(width: 720).background(back), folder.appendingPathComponent("report-\(name).png"))
     }
 }

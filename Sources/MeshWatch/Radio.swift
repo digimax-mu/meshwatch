@@ -38,6 +38,11 @@ enum Radio {
             }
         }
     }
+    /// The unit this Mac's traffic goes through now, with its signal. Nil on a cable, or when macOS hides the unit.
+    static func now(keys: [String], interface: String) -> (unit: String, signal: Int)? {
+        guard let wifi = CWWiFiClient.shared().interface(), wifi.interfaceName == interface, let unit = connected(keys: keys), wifi.rssiValue() < 0 else { return nil }
+        return (unit, wifi.rssiValue())
+    }
     static func connected(keys: [String]) -> String? { CWWiFiClient.shared().interface()?.bssid().flatMap { MAC.unit(of: $0, among: keys) } }
 }
 

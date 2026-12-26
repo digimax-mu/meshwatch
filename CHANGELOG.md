@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 (2026-12-26)
+
+- Each speed test records which unit the Mac was on and its signal. The new Speed page in the Mesh window shows the units side by side, says which one the Mac is on now, and tests it with one click.
+- A test during which the Mac moved to another unit is not counted for either.
+
 ## 0.4.1 (2026-12-26)
 
 - Read Again also takes the list of units from the router: a new node is watched at once, under the name it has in the ASUS app, and every address is brought up to date.

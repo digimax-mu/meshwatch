@@ -35,6 +35,8 @@ final class Monitor: ObservableObject {
     @Published private(set) var lastDropout: Dropout?
     @Published private(set) var lastTest: (at: Date, result: SpeedTest)?
     @Published private(set) var testing = false
+    /// The speed tests of the last seven days.
+    @Published private(set) var tests: [(at: Date, result: SpeedTest)] = []
     @Published private(set) var rate = (down: 0.0, up: 0.0)
     @Published private(set) var problem: String?
     @Published var alerts = UserDefaults.standard.bool(forKey: "alerts") {
@@ -71,6 +73,7 @@ final class Monitor: ObservableObject {
         place = home == nil ? .unset : .looking
         let past = history?.entries(from: Date().addingTimeInterval(-7 * 86400), to: Date()) ?? []
         lastDropout = past.compactMap(\.dropout).last
+        tests = past.compactMap { entry in entry.speed.map { (entry.at, $0) } }
         if let entry = past.last(where: { $0.speed?.down != nil }) { lastTest = (entry.at, entry.speed!) }
     }
 
@@ -300,6 +303,8 @@ final class Monitor: ObservableObject {
         while ticking { try? await Task.sleep(for: .milliseconds(200)) }
         let spell = spell
         let targets = Dictionary(uniqueKeysWithValues: home.units.map { ($0.key, $0.address) })
+        let interface = await Tool.route(fallback: home.interface)?.interface ?? home.interface
+        let before = Radio.now(keys: home.units.map(\.key), interface: interface)
         async let output = Tool.run("/usr/bin/networkQuality", ["-c", "-s", "-M", "15"], timeout: 40)
         try? await Task.sleep(for: .seconds(1))
         async let pings = Tool.pingAll(targets, count: 52, every: 0.25, within: 14)
@@ -307,8 +312,11 @@ final class Monitor: ObservableObject {
         testing = false
         counters = nil
         guard spell == self.spell else { return }
-        let result = SpeedTest(down: speed?.down, up: speed?.up, busy: busy)
+        // A Mac that moved to another unit halfway measured neither.
+        let after = Radio.now(keys: home.units.map(\.key), interface: interface), stayed = before != nil && before?.unit == after?.unit
+        let result = SpeedTest(down: speed?.down, up: speed?.up, busy: busy, unit: stayed ? after?.unit : nil, signal: stayed ? after?.signal : nil)
         lastTest = (Date(), result)
+        tests = tests.filter { $0.at > Date() - 7 * 86400 } + [(Date(), result)]
         save(Entry(at: Date(), speed: result))
     }
 
@@ -351,6 +359,10 @@ final class Monitor: ObservableObject {
         health = .weak; rate = (12.4, 1.8); problem = nil
         lastDropout = Dropout(start: Date() - 3600, end: Date() - 3580, fault: Fault(.router))
         lastTest = (Date() - 7200, SpeedTest(down: 86, up: 111, busy: ["r": Reading(sent: 50, got: 39)]))
+        let made: [(String, Double, Double, Int)] = [("r", 240, 210, -45), ("r", 228, 215, -47), ("a", 124, 140, -52), ("a", 157, 155, -55)]
+        tests = made.enumerated().map { index, one in
+            (Date() - Double(7200 - index * 60), SpeedTest(down: one.1, up: one.2, busy: [:], unit: one.0, signal: one.3))
+        }
     }
 }
 

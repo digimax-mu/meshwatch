@@ -15,7 +15,7 @@ struct LayoutWindow: View {
     @State private var added: String?
     @State private var hasLogin = RouterLogin.saved() != nil
 
-    enum Tab: String, CaseIterable { case layout = "Layout", settings = "Settings", devices = "Devices", log = "Sent Away" }
+    enum Tab: String, CaseIterable { case layout = "Layout", settings = "Settings", devices = "Devices", log = "Sent Away", speed = "Speed" }
     @State var tab = Tab.layout
 
     var body: some View {
@@ -27,6 +27,7 @@ struct LayoutWindow: View {
                     VStack(alignment: .leading, spacing: 18) {
                         switch tab {
                         case .layout: told(home); Divider(); judged(home); MapLegend()
+                        case .speed: SpeedPage(monitor: monitor, home: home)
                         default:
                             if let facts = map.facts { FactsPage(facts: facts, home: home, tab: tab) }
                             else { Text("Nothing read yet. Click \(hasLogin ? "Read Again" : "Read From Router…") above.").foregroundStyle(.secondary) }
@@ -156,6 +157,7 @@ struct FactsPage: View {
         case .settings, .layout: settings
         case .devices: devices
         case .log: log
+        case .speed: EmptyView()
         }
     }
 

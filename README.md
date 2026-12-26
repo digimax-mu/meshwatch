@@ -8,6 +8,7 @@ A macOS menu bar app that watches a home WiFi network with an ASUS AiMesh (a mai
 - **Signal map**: draw your houses and rooms (or load a floor plan), walk around with the Mac and click where you stand. It shows the signal of your connection or of any one unit.
 - **Mesh layout**: which unit connects through which, with dBm per link, read from an ASUS router after signing in, or estimated from measurements beside each unit.
 - **Router settings, devices and log**: the WiFi settings that decide whether devices stay connected, every device's signal, which devices the router keeps sending away, and what is worth changing. Read when you ask; nothing on the router is changed.
+- **Speed per unit**: each test records the unit the Mac was on, so carrying the Mac round compares them side by side.
 - **Report** over 24 hours or 7 days, with PDF export.
 
 Watching needs no router password, and the app changes nothing on the router.

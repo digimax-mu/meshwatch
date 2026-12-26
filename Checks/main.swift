@@ -183,6 +183,18 @@ let beside = #"{"get_clientlist":{"10:22:33:44:88:00":{"ip":"10.0.0.139","amesh_
 check(RouterMesh.units(Data(listed.utf8), devices: Data(beside.utf8), keys: keys) == [.init(key: viewKey, name: "Pool", address: "10.0.0.54"), .init(key: house, name: nil, address: "10.0.0.139")], "the router's own list of units")
 check(RouterMesh.units(Data("<HTML>".utf8), devices: nil, keys: keys).isEmpty, "a login page lists no units")
 
+// Speed through each unit
+func ran(_ minute: Double, _ unit: String?, _ down: Double?, _ signal: Int = -50) -> (at: Date, result: SpeedTest) {
+    (asked + minute * 60, SpeedTest(down: down, up: down.map { $0 + 1 }, busy: [:], unit: unit, signal: signal))
+}
+let sided = SpeedByUnit.compare([ran(1, "a", 500), ran(5, "a", 90, -61), ran(3, "a", 100), ran(4, "a", 30), ran(2, "b", 200), ran(6, "b", 220), ran(7, nil, 999), ran(8, "c", nil)])
+check(sided == [SpeedByUnit(unit: "b", down: 210, up: 211, tests: 2, last: asked + 360, signal: -50), SpeedByUnit(unit: "a", down: 90, up: 91, tests: 4, last: asked + 300, signal: -61)],
+      "the middle of the last three, unknown units and unfinished tests left out")
+check(SpeedByUnit.compare([]).isEmpty, "no tests, no units")
+let older = try JSONDecoder().decode(SpeedTest.self, from: Data(#"{"down":100,"up":90,"busy":{}}"#.utf8))
+check(older.unit == nil && older.down == 100, "a test from 0.4.1 opens")
+check(try JSONDecoder().decode(SpeedTest.self, from: JSONEncoder().encode(ran(1, "a", 5).result)) == ran(1, "a", 5).result, "the unit is kept")
+
 // History and report
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("meshcheck-\(UUID().uuidString)")
 let history = try History(folder: folder)
