@@ -91,7 +91,7 @@ struct RouterReader {
     func answers() async throws -> Int { try await send("Main_Login.asp", nil).1.statusCode }
 
     /// One try. A wrong password is never sent twice.
-    func read(name: String, password: String, keys: [String]) async throws -> ([MeshLink], RouterFacts) {
+    func read(name: String, password: String, keys: [String]) async throws -> (links: [MeshLink], facts: RouterFacts, units: [MeshUnit]) {
         let login = Data("\(name):\(password)".utf8).base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
         let (answer, reply) = try await send("login.cgi", "login_authorization=\(login)")
         let cookie = reply.value(forHTTPHeaderField: "Set-Cookie") ?? ""
@@ -115,7 +115,7 @@ struct RouterReader {
         _ = try? await send("Logout.asp", nil, token: token)
         let found = try layout.get()
         guard let links = RouterMesh.read(found, keys: keys) else { throw Trouble.unreadable }
-        return (links, RouterFacts(at: Date(), layout: found, settings: settings, devices: devices, log: log, keys: keys))
+        return (links, RouterFacts(at: Date(), layout: found, settings: settings, devices: devices, log: log, keys: keys), RouterMesh.units(found, devices: devices, keys: keys))
     }
 }
 

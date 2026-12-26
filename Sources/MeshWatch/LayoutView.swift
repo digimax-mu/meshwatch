@@ -12,6 +12,7 @@ struct LayoutWindow: View {
     @State private var keep = true
     @State private var busy = false
     @State private var problem: String?
+    @State private var added: String?
     @State private var hasLogin = RouterLogin.saved() != nil
 
     enum Tab: String, CaseIterable { case layout = "Layout", settings = "Settings", devices = "Devices", log = "Sent Away" }
@@ -53,6 +54,7 @@ struct LayoutWindow: View {
                 }.fixedSize()
             }
             if let problem { Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            if let added { Label(added, systemImage: "checkmark.circle") }
             if let at = map.facts?.at ?? map.told?.at { Text("Read \(at.formatted(date: .abbreviated, time: .shortened)). MeshWatch only reads; it changes nothing on the router.").font(.caption).foregroundStyle(.secondary) }
         }
     }
@@ -101,11 +103,13 @@ struct LayoutWindow: View {
 
     private func read(_ name: String, _ password: String, keep: Bool) {
         guard let home = monitor.home, !busy else { return }
-        busy = true; problem = nil
+        busy = true; problem = nil; added = nil
         Task {
             do {
-                let (links, facts) = try await RouterReader(address: home.router.address).read(name: name, password: password, keys: home.units.map(\.key))
+                let (links, facts, units) = try await RouterReader(address: home.router.address).read(name: name, password: password, keys: home.units.map(\.key))
                 map.tell(links, facts)
+                let new = monitor.adopt(units)
+                if !new.isEmpty { added = "Now also watching \(new.formatted())." }
                 if keep, !RouterLogin.save(name, password) { problem = "The layout was read, but the sign-in could not be kept in the keychain." }
             } catch {
                 // A saved password that stopped working must not be sent again and again.

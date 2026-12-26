@@ -15,6 +15,7 @@ struct Home: Codable, Equatable {
     var interface: String
     var nodes: [Unit]
     var units: [Unit] { [router] + nodes }
+    var addresses: [String: String] { Dictionary(nodes.map { ($0.key, $0.address) }) { a, _ in a } }
     func name(_ key: String) -> String {
         key == Fault.internetKey ? "Internet" : units.first { $0.key == key }?.name ?? "Removed unit"
     }
@@ -53,6 +54,7 @@ final class Monitor: ObservableObject {
     private var counters: (interface: String, at: Date, bytes: Bytes)?
     private var appTotals: [String: Bytes]?, appsLooked = Date.distantPast
     private var appsMoved: [String: Bytes] = [:], appsSaved = Date()
+    private var pretending = false
     private var lookedForNodes = Date.distantPast
     private var ticking = false, asleep = false
     /// Goes up at each sleep and wake, so that a round the Mac slept through can be thrown away.
@@ -110,8 +112,8 @@ final class Monitor: ObservableObject {
         guard let route = await Tool.route(fallback: nil) else { fail("This Mac has no network connection to watch."); return }
         _ = await Tool.ping(route.gateway, count: 1, every: 1, within: 2)
         guard let mac = await Tool.arp()[route.gateway] else { fail("The router's hardware address could not be read."); return }
-        let nodes = await Tool.findNodes(gateway: route.gateway, sweep: true)
         let known = home
+        let nodes = await Tool.findNodes(gateway: route.gateway, sweep: true, saved: known?.router.key == MAC.unitKey(mac) ? known!.addresses : [:])
         home = Home(router: Unit(key: MAC.unitKey(mac), name: "Router", address: route.gateway), interface: route.interface, nodes: [])
         if let known, known.router.key == home!.router.key { home = known; home!.router.address = route.gateway; home!.interface = route.interface }
         merge(nodes)
@@ -145,7 +147,27 @@ final class Monitor: ObservableObject {
         saveHome()
     }
 
+    /// The router's own list settles who is where. Returns the names of units not watched until now.
+    @discardableResult func adopt(_ units: [MeshUnit]) -> [String] {
+        guard home != nil else { return [] }
+        var new: [String] = []
+        for unit in units {
+            if let index = home!.nodes.firstIndex(where: { $0.key == unit.key }) {
+                home!.nodes[index].address = unit.address
+                // A name the app made up gives way; one that was typed stays.
+                if let name = unit.name, home!.nodes[index].name.wholeMatch(of: #/Node \d+/#) != nil { home!.nodes[index].name = name }
+            } else {
+                let name = unit.name ?? "Node \(home!.nodes.count + 1)"
+                home!.nodes.append(Unit(key: unit.key, name: name, address: unit.address)); new.append(name)
+            }
+        }
+        lookedForNodes = Date()
+        saveHome()
+        return new
+    }
+
     private func saveHome() {
+        guard !pretending else { return }
         if let home, let data = try? JSONEncoder().encode(home) { UserDefaults.standard.set(data, forKey: "home") }
     }
 
@@ -263,7 +285,7 @@ final class Monitor: ObservableObject {
         let missing = home!.nodes.contains { round[$0.key]?.isDown ?? true } && !(round[home!.router.key]?.isDown ?? true)
         guard since > 1800 || (missing && since > 180) else { return }
         lookedForNodes = Date()
-        let nodes = await Tool.findNodes(gateway: gateway, sweep: missing)
+        let nodes = await Tool.findNodes(gateway: gateway, sweep: missing, saved: home!.addresses)
         if place == .home { merge(nodes) }
     }
 
@@ -319,6 +341,7 @@ final class Monitor: ObservableObject {
 
     /// Made-up readings for pictures of the window (`--snapshot`). Never saved.
     func pretend() {
+        pretending = true
         let units = [Unit(key: "r", name: "Router", address: "10.0.0.1"), Unit(key: "a", name: "Node 1", address: "10.0.0.2"), Unit(key: "b", name: "Node 2", address: "10.0.0.3")]
         home = Home(router: units[0], interface: "en0", nodes: Array(units[1...]))
         place = .home

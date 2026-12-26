@@ -169,6 +169,20 @@ check(![RouterFacts.settingsHook, RouterFacts.logHook, RouterFacts.devicesHook].
 let later = RouterFacts(at: asked + 7200, layout: Data(nodesJSON.utf8), settings: nil, devices: nil, log: Data(logText.utf8), keys: keys)
 check(later.advice.isEmpty, "a node that has settled is left alone")
 
+// Units that answer under another unit's hardware address
+let view = "56:22:33:44:77:0a", house = "22:33:44:88:0", viewKey = MAC.unitKey(view)
+for _ in 0..<20 {
+    check(NodeFinder.assign(["10.0.0.54": view, "10.0.0.139": view], saved: [viewKey: "10.0.0.54", house: "10.0.0.139"]) == [viewKey: "10.0.0.54"], "a unit behind another is not taken for it")
+}
+check(NodeFinder.assign(["10.0.0.60": view, "10.0.0.139": view], saved: [viewKey: "10.0.0.54", house: "10.0.0.139"]) == [viewKey: "10.0.0.60"], "a new address beside a unit behind it")
+check(NodeFinder.assign(["10.0.0.60": view, "10.0.0.61": view], saved: [viewKey: "10.0.0.54"]).isEmpty, "no guessing between two")
+check(NodeFinder.assign(["10.0.0.139": view, "10.0.0.70": "56:" + house + "2"], saved: [viewKey: "10.0.0.54", house: "10.0.0.139"]) == [viewKey: "10.0.0.139", house: "10.0.0.70"], "addresses handed on")
+check(NodeFinder.assign(["10.0.0.4": view], saved: [:]) == [viewKey: "10.0.0.4"], "a unit seen for the first time")
+let listed = #"{"get_cfg_clientlist":[{"mac":"10:22:33:44:55:90","online":"1","alias":"Main","ip":"10.0.0.1"},{"mac":"10:22:33:44:77:00","online":"1","alias":"Pool","ip":"10.0.0.54"},{"mac":"10:22:33:44:88:00","online":"1","alias":"10:22:33:44:88:00"},{"mac":"10:22:33:44:99:00","online":"0","alias":"Off","ip":"10.0.0.9"}]}"#
+let beside = #"{"get_clientlist":{"10:22:33:44:88:00":{"ip":"10.0.0.139","amesh_isRe":"1"}}}"#
+check(RouterMesh.units(Data(listed.utf8), devices: Data(beside.utf8), keys: keys) == [.init(key: viewKey, name: "Pool", address: "10.0.0.54"), .init(key: house, name: nil, address: "10.0.0.139")], "the router's own list of units")
+check(RouterMesh.units(Data("<HTML>".utf8), devices: nil, keys: keys).isEmpty, "a login page lists no units")
+
 // History and report
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("meshcheck-\(UUID().uuidString)")
 let history = try History(folder: folder)

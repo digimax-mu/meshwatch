@@ -50,7 +50,7 @@ enum Tool {
 
     /// The mesh nodes on this network as unit key → address. With `sweep`, every address is tried first,
     /// because the Mac only knows the hardware addresses of devices it has spoken to.
-    static func findNodes(gateway: String, sweep: Bool) async -> [String: String] {
+    static func findNodes(gateway: String, sweep: Bool, saved: [String: String]) async -> [String: String] {
         if sweep {
             _ = await limited(IPv4.neighbours(of: gateway), at: 24) { _ = await run("/sbin/ping", ["-n", "-q", "-c", "1", "-t", "1", $0], timeout: 3); return "" }
         }
@@ -58,9 +58,7 @@ enum Tool {
         let pages = await limited(Array(table.keys), at: 12) {
             await run("/usr/bin/curl", ["-s", "-i", "-m", "4", "--noproxy", "*", "--max-filesize", "65536", "http://\($0)/"], timeout: 6)
         }
-        var nodes: [String: String] = [:]
-        for (address, page) in pages where Parse.isMeshNode(page) { nodes[MAC.unitKey(table[address]!)] = address }
-        return nodes
+        return NodeFinder.assign(table.filter { Parse.isMeshNode(pages[$0.key] ?? "") }, saved: saved)
     }
 
     private static func limited(_ items: [String], at once: Int, _ work: @escaping @Sendable (String) async -> String) async -> [String: String] {

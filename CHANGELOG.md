@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 (2026-12-26)
+
+- Read Again also takes the list of units from the router: a new node is watched at once, under the name it has in the ASUS app, and every address is brought up to date.
+- Fixed: a node that connects through another node could be taken for that node, and readings recorded under the wrong name.
+
 ## 0.4.0 (2026-12-23)
 
 - The Mesh window now has four pages: Layout, Settings, Devices and Sent Away. One Read Again fills them all.

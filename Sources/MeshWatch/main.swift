@@ -56,7 +56,9 @@ private struct MenuIcon: View {
 /// `--check`: finds the router and nodes and pings them once, in a terminal, without saving anything.
 func checkOnce() async {
     guard let route = await Tool.route(fallback: nil) else { print("No network."); return }
-    let nodes = await Tool.findNodes(gateway: route.gateway, sweep: true)
+    let home = UserDefaults.standard.data(forKey: "home").flatMap { try? JSONDecoder().decode(Home.self, from: $0) }
+    let saved = home?.router.address == route.gateway ? home!.addresses : [:]
+    let nodes = saved.merging(await Tool.findNodes(gateway: route.gateway, sweep: true, saved: saved)) { $1 }
     var targets = nodes; targets["router"] = route.gateway; targets[Fault.internetKey] = Monitor.internet
     for (key, reading) in await Tool.pingAll(targets, count: 10, every: 0.2, within: 5).sorted(by: { $0.key < $1.key }) {
         print("\(key)  \(targets[key]!)  \(Words.percent(reading.loss)) lost  \(Words.ms(reading.average))")

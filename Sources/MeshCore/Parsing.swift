@@ -182,8 +182,51 @@ public enum IPv4 {
     }
 }
 
+public enum NodeFinder {
+    /// Which unit is at which address, from the hardware address each mesh page answered under.
+    /// A node behind another node can answer under that one's hardware address, so two units may share one.
+    /// `saved` is unit key → address as last known.
+    public static func assign(_ found: [String: String], saved: [String: String]) -> [String: String] {
+        let groups = Dictionary(grouping: found.keys, by: { MAC.unitKey(found[$0]!) })
+        var result: [String: String] = [:]
+        for (key, addresses) in groups {
+            let free = addresses.filter { address in
+                // Taken, unless the unit last seen there now answers under its own name somewhere else.
+                !saved.contains { $0.value == address && $0.key != key && groups[$0.key] == nil }
+            }
+            if let old = saved[key], free.contains(old) { result[key] = old }
+            else if free.count == 1 { result[key] = free[0] }
+            else if saved[key] == nil { result[key] = free.min { $0.compare($1, options: .numeric) == .orderedAscending } }
+        }
+        return result
+    }
+}
+
+/// One node as the router lists it.
+public struct MeshUnit: Equatable, Sendable {
+    public var key: String, name: String?, address: String
+    public init(key: String, name: String?, address: String) { self.key = key; self.name = name; self.address = address }
+}
+
 /// The router's own account of its mesh (`get_cfg_clientlist()`).
 public enum RouterMesh {
+    /// The nodes that are on now, with the names given in the ASUS app. The router itself is left out.
+    /// `devices` (`get_clientlist()`) fills in an address the mesh list does not give.
+    public static func units(_ layout: Data, devices: Data?, keys: [String]) -> [MeshUnit] {
+        func object(_ data: Data?) -> [String: Any] { data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
+        func text(_ item: [String: Any]?, _ name: String) -> String { ((item?[name] as? String) ?? "").trimmingCharacters(in: .whitespaces) }
+        var addresses: [String: String] = [:]
+        for (radio, value) in object(devices)["get_clientlist"] as? [String: Any] ?? [:] {
+            if let item = value as? [String: Any], let mac = MAC.normal(radio), text(item, "amesh_isRe") == "1" { addresses[mac] = text(item, "ip") }
+        }
+        return (object(layout)["get_cfg_clientlist"] as? [[String: Any]] ?? []).dropFirst().compactMap { item in
+            guard let mac = MAC.normal(text(item, "mac")), text(item, "online") == "1",
+                  let address = [text(item, "ip"), addresses[mac] ?? ""].first(where: IPv4.isAddress) else { return nil }
+            let name = text(item, "alias")
+            return MeshUnit(key: MAC.unit(of: mac, among: keys) ?? MAC.unitKey(mac), name: name.isEmpty || MAC.normal(name) != nil ? nil : name, address: address)
+        }
+    }
+
     /// The links it reports, and the names it has for the units. Nil when the reply is something else, such as the login page.
     public static func read(_ data: Data, keys: [String]) -> [MeshLink]? {
         guard let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = reply["get_cfg_clientlist"] as? [[String: Any]] else { return nil }
