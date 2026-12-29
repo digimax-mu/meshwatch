@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 (2026-12-29)
+
+- Fixed: opening MeshWatch while it was already running did nothing, so it seemed dead when macOS had hidden its icon in a full menu bar. It now opens the Mesh window, or brings back the window that is open.
+
 ## 0.5.1 (2026-12-26)
 
 - Fixed: carrying the Mac to another unit logged dropouts of the unit left behind. For a few minutes macOS still sends its pings the old way, so for five minutes after a move a silent node no longer counts. Faults of the router, the internet line and this Mac's WiFi still count at once.

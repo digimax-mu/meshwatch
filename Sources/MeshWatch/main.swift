@@ -15,6 +15,15 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updates.start()
         if CommandLine.arguments.contains("--map") { showMap() }
     }
+    /// Opened again while it runs. macOS hides menu bar icons when there is no room, so this has to work without the icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if let open = windows.values.first(where: { $0.isVisible || $0.isMiniaturized }) {
+            open.deminiaturize(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            open.makeKeyAndOrderFront(nil)
+        } else { showLayout() }
+        return false
+    }
     func applicationWillTerminate(_ notification: Notification) { monitor.stop() }
 
     // Made afresh each time, so that the report is always of now.

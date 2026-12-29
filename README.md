@@ -2,7 +2,7 @@
 
 A macOS menu bar app that watches a home WiFi network with an ASUS AiMesh (a main router and its nodes) and shows whether the connection is steady, where it drops, and what this Mac is using.
 
-- **Green, orange or red** in the menu bar; the symbol changes shape as well.
+- **Green, orange or red** in the menu bar; the symbol changes shape as well. If the menu bar is full and macOS hides the symbol, open MeshWatch again from Applications to get the Mesh window.
 - **Dropouts** with time, length and likely place: this Mac's WiFi, the router link, the internet line or one node.
 - **Speed test** on request and once a day. It also measures the pings lost while the line is full, which an idle test cannot show.
 - **Signal map**: draw your houses and rooms (or load a floor plan), walk around with the Mac and click where you stand. It shows the signal of your connection or of any one unit.
