@@ -19,6 +19,8 @@ public struct Report: Sendable {
     public let flows: [Flow]
     public let traffic: Bytes
     public let dropouts: [Dropout]
+    /// Time with at least one dropout open. Two at the same time count once.
+    public let dropped: TimeInterval
     public let tests: [Test]
     public let apps: [(name: String, bytes: Bytes)]
     /// Share of the period that was actually watched, 0 to 1: a sleeping Mac sees nothing.
@@ -47,6 +49,11 @@ public struct Report: Sendable {
         self.flows = flows.map { Flow(at: $0.key, bytes: $0.value) }.sorted { $0.at < $1.at }
         self.traffic = traffic
         dropouts = entries.compactMap(\.dropout).sorted { $0.start > $1.start }
+        var seconds = 0.0, reached = Date.distantPast
+        for drop in dropouts.reversed() where drop.end > reached {
+            seconds += drop.end.timeIntervalSince(max(drop.start, reached)); reached = drop.end
+        }
+        dropped = seconds
         tests = entries.compactMap { entry in entry.speed.map { Test(at: entry.at, result: $0) } }.sorted { $0.at > $1.at }
         self.apps = apps.map { (name: $0.key, bytes: $0.value) }.sorted { ($1.bytes.total, $0.name) < ($0.bytes.total, $1.name) }
         watched = min(1, Double(minutes.count) * 60 / max(60, to.timeIntervalSince(from)))

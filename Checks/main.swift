@@ -56,16 +56,42 @@ check(Fault.read(round(ok, ok, lost, ok), router: "r") == Fault(.nodes, units: [
 
 // Dropouts
 var tracker = DropoutTracker()
-check(tracker.take(Fault(.router), at: t0) == nil && tracker.current == nil, "one bad round is not a dropout")
-check(tracker.take(nil, at: t0 + 10) == nil, "and it leaves nothing behind")
+check(tracker.take(Fault(.router), at: t0).isEmpty && tracker.current == nil, "one bad round is not a dropout")
+check(tracker.take(nil, at: t0 + 10).isEmpty, "and it leaves nothing behind")
 _ = tracker.take(Fault(.nodes, units: ["a"]), at: t0 + 20)
 _ = tracker.take(Fault(.router), at: t0 + 30)
 check(tracker.current?.start == t0 + 20 && tracker.current?.fault.place == .router, "two make one, from the first, named by the wider fault")
 _ = tracker.take(Fault(.nodes, units: ["a"]), at: t0 + 40)
 check(tracker.current?.fault.place == .router, "a narrower fault does not rename it")
-check(tracker.take(nil, at: t0 + 50)?.seconds == 30, "length")
-_ = tracker.take(Fault(.mac), at: t0 + 60); _ = tracker.take(Fault(.mac), at: t0 + 70); tracker.forget()
-check(tracker.take(nil, at: t0 + 80) == nil, "sleep forgets an open dropout")
+check(tracker.take(nil, at: t0 + 50).map(\.seconds) == [30], "length")
+_ = tracker.take(Fault(.mac), at: t0 + 60); _ = tracker.take(Fault(.mac), at: t0 + 70); 
+check(tracker.close().isEmpty && tracker.take(nil, at: t0 + 80).isEmpty, "a Mac without WiFi that goes to sleep was carried away: no dropout")
+
+// Long dropouts. Each letter is a round of ten seconds: n node, i internet, r router, m this Mac, . all well
+func play(_ rounds: String, close: Bool = false) -> [String] {
+    var tracker = DropoutTracker(), ended: [Dropout] = []
+    for (step, letter) in rounds.enumerated() {
+        let fault: Fault? = switch letter { case "n": Fault(.nodes, units: ["a"]); case "i": Fault(.internet); case "r": Fault(.router); case "m": Fault(.mac); default: nil }
+        ended += tracker.take(fault, at: t0 + Double(step) * 10)
+    }
+    if close { ended += tracker.close() }
+    return ended.map { "\($0.fault.place.rawValue) \(Int($0.start.timeIntervalSince(t0)))-\(Int($0.end.timeIntervalSince(t0)))" }
+}
+let hour = String(repeating: "n", count: 360)
+check(play(hour + "rrr" + hour + ".") == ["router 3600-3630", "nodes 0-7230"], "a node silent for hours keeps its name when the router drops for a moment")
+check(play(hour + "r" + hour + ".") == ["nodes 0-7210"], "one round of a wider fault changes nothing")
+check(play(hour + "rrr.") == ["nodes 0-3630", "router 3600-3630"], "both end together")
+check(play("nnrrr.") == ["router 0-50"], "a fault that spreads in its first minute is one dropout")
+check(play("rrr" + hour + ".") == ["router 0-30", "nodes 30-3630"], "a node that stays away after the router is back is a dropout of its own")
+check(play("rrnrr.") == ["router 0-50"], "one narrower round does not split a dropout")
+check(play(hour + "iiiiiiii" + "rr" + "nn.") == ["internet 3600-3700", "router 3680-3700", "nodes 0-3720"], "three deep")
+check(play(hour, close: true) == ["nodes 0-3590"], "sleep keeps an open dropout up to the last round that saw it")
+check(play(hour + "mm", close: true) == ["nodes 0-3610"], "and leaves out the Mac's own")
+check(play("n", close: true) == [], "one bad round before sleep is no dropout")
+
+let nested = Report([Entry(at: t0, dropout: Dropout(start: t0, end: t0 + 100, fault: Fault(.nodes))), Entry(at: t0, dropout: Dropout(start: t0 + 50, end: t0 + 70, fault: Fault(.router))),
+                     Entry(at: t0, dropout: Dropout(start: t0 + 90, end: t0 + 130, fault: Fault(.internet)))], from: t0, to: t0 + 200, step: 900)
+check(nested.dropped == 130, "dropouts at the same time count once")
 
 // The Mac carried from one unit to another
 let mute = Reading(sent: 5, got: 0), fine = Reading(sent: 5, got: 5, average: 9)

@@ -105,7 +105,7 @@ final class Monitor: ObservableObject {
     /// Listening on other channels delays the Mac's own traffic; that is not a fault of the network.
     func hold(for seconds: TimeInterval) { quietUntil = max(quietUntil, Date().addingTimeInterval(seconds)); spell += 1 }
 
-    func stop() { loop?.cancel(); saveMinute(); saveApps() }
+    func stop() { loop?.cancel(); saveMinute(); saveApps(); closeDropouts() }
 
     // MARK: Choosing the network
 
@@ -113,6 +113,7 @@ final class Monitor: ObservableObject {
     func watchThisNetwork() async {
         place = .looking
         problem = nil
+        closeDropouts()
         guard let route = await Tool.route(fallback: nil) else { fail("This Mac has no network connection to watch."); return }
         _ = await Tool.ping(route.gateway, count: 1, every: 1, within: 2)
         guard let mac = await Tool.arp()[route.gateway] else { fail("The router's hardware address could not be read."); return }
@@ -122,7 +123,7 @@ final class Monitor: ObservableObject {
         if let known, known.router.key == home!.router.key { home = known; home!.router.address = route.gateway; home!.interface = route.interface }
         merge(nodes)
         lookedForNodes = Date()
-        tracker.forget(); open = nil; recent = []; latest = [:]
+        closeDropouts(); recent = []; latest = [:]
         place = .home
         saveHome()
     }
@@ -224,15 +225,21 @@ final class Monitor: ObservableObject {
     }
 
     private func note(_ fault: Fault?, at now: Date) {
-        let wasOpen = tracker.current != nil
+        let before = tracker.open.map(\.start)
         let ended = tracker.take(fault, at: now)
         open = tracker.current
-        if let ended {
-            lastDropout = ended
-            save(Entry(at: ended.end, dropout: ended))
-            alert("Back after \(Words.length(ended.seconds))", Words.place(ended.fault, home))
-        } else if !wasOpen, let open { alert("Connection dropped", Words.place(open.fault, home)) }
+        for one in ended {
+            keep(one)
+            alert("Back after \(Words.length(one.seconds))", Words.place(one.fault, home))
+        }
+        for one in tracker.open where !before.contains(one.start) { alert("Connection dropped", Words.place(one.fault, home)) }
     }
+    private func keep(_ dropout: Dropout) {
+        lastDropout = dropout
+        save(Entry(at: dropout.end, dropout: dropout))
+    }
+    /// Watching stops here: what is still open is kept up to the last round that saw it.
+    private func closeDropouts() { tracker.close().forEach(keep); open = nil }
 
     /// Ten minutes of rounds per unit.
     var tenMinutes: [String: Reading] {
@@ -244,18 +251,18 @@ final class Monitor: ObservableObject {
         place = .offline
         latest = [:]
         // A long absence is somebody taking the Mac out, not a dropout.
-        if let open, open.seconds > 1800 { tracker.forget(); self.open = nil; health = .paused; return }
+        if let open, open.fault.place == .mac, open.seconds > 1800 { closeDropouts(); recent = []; health = .paused; return }
         if !recent.isEmpty { note(Fault(.mac), at: Date()); judge() }
     }
 
     private func goneAway() {
         place = .away
-        tracker.forget(); open = nil; latest = [:]; recent = []; counters = nil; appTotals = nil; rate = (0, 0); health = .paused
+        closeDropouts(); latest = [:]; recent = []; counters = nil; appTotals = nil; rate = (0, 0); health = .paused
     }
 
     private func slept() {
         asleep = true; spell += 1
-        saveMinute(); tracker.forget(); open = nil; counters = nil; appTotals = nil
+        saveMinute(); closeDropouts(); counters = nil; appTotals = nil
     }
     private func woke() {
         asleep = false; spell += 1

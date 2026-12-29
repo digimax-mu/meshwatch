@@ -72,7 +72,7 @@ struct ReportPage: View {
             }
             HStack(alignment: .top, spacing: 28) {
                 figure("\(report.dropouts.count)", report.dropouts.count == 1 ? "dropout" : "dropouts")
-                figure(Words.length(report.dropouts.reduce(0) { $0 + $1.seconds }), "without connection")
+                figure(Words.length(report.dropped), "of dropouts")
                 figure(Words.bytes(report.traffic.into), "downloaded by this Mac")
                 figure(Words.bytes(report.traffic.out), "uploaded by this Mac")
             }

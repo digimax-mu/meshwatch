@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5 (2026-12-29)
+
+- Fixed: a node that was silent for hours was logged as a router dropout for its whole length when the router dropped for a moment in between. Each now gets its own line, with its own times.
+- Fixed: a dropout still open when the Mac went to sleep, changed network or quit MeshWatch was never logged. It is now kept up to the last time it was seen. This Mac's own WiFi is left out there, since that is mostly somebody carrying it away.
+- The report counts dropouts that overlap once in their total time.
+
 ## 0.5.4 (2026-12-29)
 
 - The menu bar symbol is now three linked units, as on the app's own icon, so it is no longer mistaken for the Mac's WiFi symbol. An exclamation mark shows losses, a cross a dropped connection, and hollow units that nothing is being watched.

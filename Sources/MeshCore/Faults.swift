@@ -57,37 +57,59 @@ public struct Roaming: Sendable {
 }
 
 /// Turns rounds into dropouts. Two bad rounds in a row make one, so a single lost burst is not reported.
+///
+/// A fault that spreads in its first minute is one dropout, named by its widest fault. After that a wider fault is a
+/// dropout of its own, and the longer one stays open behind it: a node that is silent for hours keeps its name when
+/// the router is away for a moment.
 public struct DropoutTracker: Sendable {
-    public private(set) var current: Dropout?
+    public static let spreads: TimeInterval = 60
+    /// Everything open, narrowest first.
+    public private(set) var open: [Dropout] = []
+    /// The widest open dropout: the one that explains what is happening now.
+    public var current: Dropout? { open.last }
+    /// One round of something else than `current`, waiting for a second.
     private var suspect: Dropout?
     public init() {}
 
-    /// Returns the dropout that this round ended, if it ended one.
-    public mutating func take(_ fault: Fault?, at now: Date) -> Dropout? {
+    /// Returns the dropouts that this round ended.
+    public mutating func take(_ fault: Fault?, at now: Date) -> [Dropout] {
         guard let fault else {
             suspect = nil
-            guard var done = current else { return nil }
-            current = nil
-            done.end = now
-            return done
+            defer { open = [] }
+            return open.map { Dropout(start: $0.start, end: now, fault: $0.fault) }
         }
-        if current != nil {
-            current!.end = now
-            // Something worse came along: the wider fault explains the narrower one.
-            if DropoutTracker.width(fault) > DropoutTracker.width(current!.fault) { current!.fault = fault }
-        } else if var started = suspect {
+        let width = DropoutTracker.width(fault)
+        guard let top = open.last else {
+            guard var started = suspect else { suspect = Dropout(start: now, end: now, fault: fault); return [] }
             started.end = now
-            if DropoutTracker.width(fault) > DropoutTracker.width(started.fault) { started.fault = fault }
-            current = started
-            suspect = nil
-        } else {
-            suspect = Dropout(start: now, end: now, fault: fault)
+            if width > DropoutTracker.width(started.fault) { started.fault = fault }
+            open = [started]; suspect = nil
+            return []
         }
-        return nil
+        for index in open.indices { open[index].end = now }
+        if fault.place == top.fault.place { suspect = nil; return [] }
+        if width > DropoutTracker.width(top.fault), now.timeIntervalSince(top.start) < DropoutTracker.spreads {
+            open[open.count - 1].fault = fault; suspect = nil
+            return []
+        }
+        guard let other = suspect, other.fault.place == fault.place else {
+            suspect = Dropout(start: now, end: now, fault: fault)
+            return []
+        }
+        suspect = nil
+        // Wider faults than this one were over when it was first seen alone.
+        let over = open.filter { DropoutTracker.width($0.fault) > width }.map { Dropout(start: $0.start, end: other.start, fault: $0.fault) }
+        open.removeAll { DropoutTracker.width($0.fault) > width }
+        if open.last?.fault.place != fault.place { open.append(Dropout(start: other.start, end: now, fault: other.fault)) }
+        return over
     }
 
-    /// Forgets anything open: the Mac slept or changed network, so nobody saw how it ended.
-    public mutating func forget() { current = nil; suspect = nil }
+    /// Nobody watches from here on: the Mac sleeps, changes network or the app quits. Returns what was open, up to the
+    /// last round that saw it. A Mac without WiFi is left out: that is mostly somebody walking away with it.
+    public mutating func close() -> [Dropout] {
+        defer { open = []; suspect = nil }
+        return open.filter { $0.fault.place != .mac }
+    }
 
     private static func width(_ fault: Fault) -> Int {
         switch fault.place { case .nodes: 1; case .internet: 2; case .router: 3; case .mac: 4 }
