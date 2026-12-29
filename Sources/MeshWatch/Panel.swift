@@ -3,19 +3,6 @@ import MeshCore
 import ServiceManagement
 import SwiftUI
 
-extension Health {
-    var colour: NSColor { switch self { case .good: .systemGreen; case .weak: .systemOrange; case .down: .systemRed; case .paused: .secondaryLabelColor } }
-    /// The shape changes too, so the state does not rest on colour alone.
-    var symbol: String { switch self { case .good: "wifi"; case .weak: "wifi.exclamationmark"; case .down: "wifi.slash"; case .paused: "wifi.circle" } }
-    var words: String { switch self { case .good: "Steady"; case .weak: "Losing some packets or slow to answer"; case .down: "Connection dropped"; case .paused: "Not watching" } }
-    var icon: NSImage {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "MeshWatch: \(words)")!
-            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium).applying(.init(paletteColors: [colour])))!
-        image.isTemplate = false
-        return image
-    }
-}
-
 struct Panel: View {
     @ObservedObject var monitor: Monitor
     @ObservedObject var updates: Updates
@@ -50,7 +37,7 @@ struct Panel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: monitor.health.symbol).foregroundStyle(Color(nsColor: monitor.health.colour)).font(.title3)
+            Image(nsImage: monitor.health.icon)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.headline)
                 if monitor.place == .home {

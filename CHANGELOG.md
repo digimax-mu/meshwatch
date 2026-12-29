@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4 (2026-12-29)
+
+- The menu bar symbol is now three linked units, as on the app's own icon, so it is no longer mistaken for the Mac's WiFi symbol. An exclamation mark shows losses, a cross a dropped connection, and hollow units that nothing is being watched.
+
 ## 0.5.3 (2026-12-29)
 
 - Fixed: after an update, the Mesh window could wait behind a macOS question about the saved router sign-in. The window now opens without reading the sign-in; macOS may still ask when you click Read Again.
