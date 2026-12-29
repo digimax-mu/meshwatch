@@ -128,6 +128,8 @@ struct RouterReader {
 enum RouterLogin {
     private static let service = "mu.digimax.meshwatch.router"
     private static func query(_ more: [CFString: Any] = [:]) -> CFDictionary { more.merging([kSecClass: kSecClassGenericPassword, kSecAttrService: service]) { a, _ in a } as CFDictionary }
+    /// Whether a sign-in is kept, without reading it: reading makes macOS ask for permission after an update, and everything waits until that is answered.
+    static var isSaved: Bool { SecItemCopyMatching(query([kSecReturnAttributes: true]), nil) == errSecSuccess }
     static func saved() -> (name: String, password: String)? {
         var item: CFTypeRef?
         guard SecItemCopyMatching(query([kSecReturnData: true, kSecReturnAttributes: true]), &item) == errSecSuccess, let found = item as? [CFString: Any],

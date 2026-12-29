@@ -13,7 +13,7 @@ struct LayoutWindow: View {
     @State private var busy = false
     @State private var problem: String?
     @State private var added: String?
-    @State private var hasLogin = RouterLogin.saved() != nil
+    @State private var hasLogin = RouterLogin.isSaved
 
     enum Tab: String, CaseIterable { case layout = "Layout", settings = "Settings", devices = "Devices", log = "Sent Away", speed = "Speed" }
     @State var tab = Tab.layout
@@ -117,7 +117,7 @@ struct LayoutWindow: View {
                 if case RouterReader.Trouble.refused = error { RouterLogin.forget() }
                 problem = error.localizedDescription
             }
-            hasLogin = RouterLogin.saved() != nil
+            hasLogin = RouterLogin.isSaved
             busy = false
         }
     }

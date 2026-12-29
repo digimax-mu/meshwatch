@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 (2026-12-29)
+
+- Fixed: after an update, the Mesh window could wait behind a macOS question about the saved router sign-in. The window now opens without reading the sign-in; macOS may still ask when you click Read Again.
+
 ## 0.5.2 (2026-12-29)
 
 - Fixed: opening MeshWatch while it was already running did nothing, so it seemed dead when macOS had hidden its icon in a full menu bar. It now opens the Mesh window, or brings back the window that is open.
